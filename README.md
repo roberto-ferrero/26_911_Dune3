@@ -3,9 +3,8 @@
 Escena web en Three.js y WebGPU: una mujer de blanco con los brazos extendidos
 sobre un balcón brutalista, telas movidas por el viento y una multitud en la plaza.
 
-**Estado:** fase 5, mujer y materiales. La figura, el vestido, el pelo y la luz son los definitivos; el escenario y la
-multitud siguen siendo la maqueta. Quince paños de gasa y una falda de raso se simulan en la GPU y chocan con el cuerpo y la plataforma. El viento sale del cursor, y se combina con vectores que se editan
-en la escena y ajustes que se guardan y se exportan en JSON.
+**Estado:** fase 6, escenario y multitud. Quince paños de gasa y una falda de raso se simulan en la GPU y chocan con el cuerpo
+y la plataforma. El viento sale del cursor, y se combina con vectores que se editan en la escena y ajustes que se guardan y se exportan en JSON.
 
 ## Uso
 
@@ -45,9 +44,11 @@ Los patrones están en `src/tela/parches.ts`: costura, dirección de salida, med
 
 - `src/escena/medidas.ts`: medidas del escenario en metros, y qué es referencia y qué propuesta
 - `src/escena/`: plataforma, fachada, plaza, multitud, mujer, luz y materiales
+- `src/escena/multitud.ts`: 208.000 personas en bloques de 80 m con tres niveles de detalle
+- `src/escena/sombraLejana.ts`: sombra de las gradas, calculada una vez por posición del sol
 - `src/tela/`: simulador, viento, patrones de tela y material de gasa
 - `src/escena/figura.bin`: mallas de la mujer, generadas con `herramientas/figura`
-- `src/escena/imagen.ts`: halo, color y grano de la imagen final
+- `src/escena/imagen.ts`: desenfoque del fondo, halo, color y grano
 - `src/camara/`: cámara libre y encuadres
 - `src/ui/`: panel
 - `referencias-local/`: imágenes para superponer, fuera de git

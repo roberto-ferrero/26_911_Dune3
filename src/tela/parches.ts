@@ -131,13 +131,13 @@ export function vestuario(): Parche[] {
     const l = s > 0 ? 'izquierda' : 'derecha';
     // Haces que suben desde el antebrazo
     lista.push(
-      { nombre: `haz-largo-${l}`, nu: 96, nv: 26, largo: 1.9, ancho: 0.62, costura: brazo(s, 0.8, 0.98), salida: abanico(v(s * 0.3, 1, -0.05), v(s * 0.2, 0, 0)) },
-      { nombre: `haz-corto-${l}`, nu: 96, nv: 26, largo: 1.5, ancho: 0.64, costura: brazo(s, 0.62, 0.8), salida: abanico(v(s * 0.75, 1, -0.2), v(s * 0.2, 0, 0)) },
+      { nombre: `haz-largo-${l}`, nu: 96, nv: 26, largo: 1.9, ancho: 0.62, costura: brazo(s, 0.86, 0.98), salida: abanico(v(s * 0.3, 1, -0.05), v(s * 0.2, 0, 0)) },
+      { nombre: `haz-corto-${l}`, nu: 96, nv: 26, largo: 1.5, ancho: 0.64, costura: brazo(s, 0.66, 0.77), salida: abanico(v(s * 0.75, 1, -0.2), v(s * 0.2, 0, 0)) },
       // Lo que cae a los lados pesa más: si no, la corriente ascendente lo levanta todo
       // Banda que cuelga por detrás de la muñeca
       { nombre: `banda-${l}`, nu: 80, nv: 20, largo: 1.3, ancho: 0.4, peso: 8, costura: (t) => brazo(s, 0.7, 0.92)(t).add(v(0, -0.03, -0.045)), salida: abanico(v(s * 0.35, -1, -0.35), v(s * 0.15, 0, 0)) },
       // Paño ancho, del hombro al codo
-      { nombre: `manto-${l}`, nu: 72, nv: 44, largo: 1.25, ancho: 0.95, peso: s > 0 ? 7 : 4.5, costura: (t) => brazo(s, 0.08, 0.58)(t).add(v(0, -0.01, -0.05)), salida: abanico(v(s * 0.9, -0.15, -0.6), v(s * 0.1, -0.5, 0)) },
+      { nombre: `manto-${l}`, nu: 72, nv: 44, largo: 1.25, ancho: 0.95, peso: s > 0 ? 7 : 4.5, costura: (t) => brazo(s, 0.06, 0.42)(t).add(v(0, -0.01, -0.05)), salida: abanico(v(s * 0.9, -0.15, -0.6), v(s * 0.1, -0.5, 0)) },
       // Capa abierta, de la espalda al suelo
       { nombre: `capa-${l}`, nu: 72, nv: 36, largo: 1.4, ancho: 0.8, peso: 8, costura: entre(v(s * 0.115, 1.33, -0.112), v(s * 0.16, 1.405, -0.075)), salida: abanico(v(s * 0.4, -1, -0.55), v(s * 0.5, 0, 0.1)) },
     );

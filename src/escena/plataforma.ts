@@ -27,7 +27,17 @@ function panelEscalonado(x0: number, x1: number, y0: number, y1: number, zCara: 
     forma.holes.push(new THREE.Path([
       new THREE.Vector2(a, c), new THREE.Vector2(a, d), new THREE.Vector2(b, d), new THREE.Vector2(b, c),
     ]));
-    const marco = new THREE.Mesh(new THREE.ExtrudeGeometry(forma, { depth: fondo, bevelEnabled: false }), mat.piedraClara);
+    const geo = new THREE.ExtrudeGeometry(forma, { depth: fondo, bevelEnabled: false });
+    // Cuanto más hondo está el escalón, menos cielo ve
+    const pos = geo.attributes.position, nor = geo.attributes.normal;
+    const ao = new Float32Array(pos.count).map((_, k) => {
+      const igual = (a: number, b: number) => Math.abs(a - b) < 1e-4;
+      const exterior = igual(pos.getX(k), x0) || igual(pos.getX(k), x1) || igual(pos.getY(k), y1);
+      if (Math.abs(nor.getZ(k)) > 0.5) return exterior ? Math.max(0.55, 1 - i * 0.1) : Math.max(0.5, 0.95 - i * 0.1);
+      return exterior ? 1 : 0.42;
+    });
+    geo.setAttribute('ao', new THREE.BufferAttribute(ao, 1));
+    const marco = new THREE.Mesh(geo, mat.piedraClara);
     marco.position.z = sentido > 0 ? zCara - fondo * (i + 1) : zCara + fondo * i;
     marco.castShadow = marco.receiveShadow = true;
     g.add(marco);

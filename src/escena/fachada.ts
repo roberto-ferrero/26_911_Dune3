@@ -24,10 +24,9 @@ export function crearFachada() {
     const r = c.radio + 0.16 + i * 0.09;
     perfil.push(new THREE.Vector2(r, 0.36 - i * 0.09), new THREE.Vector2(r + 0.09, 0.36 - i * 0.09));
   }
-  const materialMoldura = mat.piedraClara.clone();
-  materialMoldura.side = THREE.DoubleSide;
-  materialMoldura.flatShading = true; // aristas vivas
-  const geoMoldura = new THREE.LatheGeometry(perfil, 160).rotateX(Math.PI / 2);
+  const materialMoldura = mat.moldura;
+  // Se interrumpe detrás del balcón para no asomar por sus recuadros
+  const geoMoldura = new THREE.LatheGeometry(perfil, 160, 0.13, Math.PI * 2 - 0.26).rotateX(Math.PI / 2);
   const moldura = new THREE.Mesh(geoMoldura, materialMoldura);
   moldura.position.copy(cuenco.position);
   moldura.castShadow = moldura.receiveShadow = true;
@@ -42,7 +41,7 @@ export function crearFachada() {
   const hueco = new THREE.Path();
   hueco.absarc(0, c.centroY, c.radio + 0.5, 0, Math.PI * 2, true);
   muro.holes.push(hueco);
-  const fachada = new THREE.Mesh(new THREE.ExtrudeGeometry(muro, { depth: 0.6, bevelEnabled: false, curveSegments: 80 }), mat.piedraClara);
+  const fachada = new THREE.Mesh(new THREE.ExtrudeGeometry(muro, { depth: 0.6, bevelEnabled: false, curveSegments: 80 }), mat.muro);
   fachada.position.z = c.bordeZ - 0.62;
   fachada.castShadow = fachada.receiveShadow = true;
   g.add(fachada);
@@ -79,20 +78,42 @@ export function crearFachada() {
   ];
   for (const s of [-1, 1]) {
     for (const [x0, x1, y, zf, zb] of cuerpos) {
-      g.add(caja(Math.min(s * x0, s * x1), Math.max(s * x0, s * x1), yBase, y, zb, zf, mat.losa));
+      g.add(caja(Math.min(s * x0, s * x1), Math.max(s * x0, s * x1), yBase, y, zb, zf, mat.muro));
     }
     // Contrafuertes verticales que marcan el ritmo de la fachada
-    for (let i = 0; i < 5; i++) {
-      const x = s * (66 + i * 11);
-      g.add(caja(x - 2.2, x + 2.2, yBase, 4 - i * 4, -10, -1, mat.piedraClara));
+    for (let i = 0; i < 9; i++) {
+      const x = s * (62 + i * 6.6);
+      const alto = 7 - i * 2.6;
+      g.add(caja(x - 1.6, x + 1.6, yBase, alto, -10, -1.5, mat.muro));
+      g.add(caja(x - 0.7, x + 0.7, yBase, alto - 5, -2, 0.4, mat.muro));
+      // Ventanas rasgadas entre contrafuertes
+      if (i < 8) for (let k = 0; k < 3; k++) {
+        const c = x + s * 3.3, base = yBase + 14 + k * 23;
+        if (base + 17 < alto - 4) g.add(caja(c - 0.75, c + 0.75, base, base + 17, -6.4, -5.9, mat.ranura));
+      }
+    }
+    // Hileras de huecos en la masa trasera
+    for (let k = 0; k < 7; k++) {
+      const x = s * (70 + k * 5.4);
+      g.add(caja(x - 0.8, x + 0.8, 16, 28, -34.4, -33.9, mat.ranura));
+    }
+    for (let k = 0; k < 6; k++) {
+      const x = s * (mitad + 14 + k * 12.5);
+      g.add(caja(x - 3, x + 3, -52, -49, -20.4, -19.9, mat.ranura));
+      g.add(caja(x - 3, x + 3, -66, -63, -20.4, -19.9, mat.ranura));
     }
   }
-  g.add(caja(-54, 54, yBase, alto - 2, -110, -13.5, mat.losa));
-  g.add(caja(-44, 44, alto, alto + 16, -100, -18, mat.losa));
-  g.add(caja(-28, 28, alto + 16, alto + 34, -85, -26, mat.piedraMedia));
+  g.add(caja(-54, 54, yBase, alto - 2, -110, -13.5, mat.muro));
+  g.add(caja(-44, 44, alto, alto + 16, -100, -18, mat.muro));
+  g.add(caja(-28, 28, alto + 16, alto + 34, -85, -26, mat.muro));
+  for (let k = -5; k <= 5; k++) g.add(caja(k * 4.4 - 0.7, k * 4.4 + 0.7, alto + 20, alto + 30, -26.4, -25.9, mat.ranura));
+  for (let k = -9; k <= 9; k++) if (k) g.add(caja(k * 4.4 - 0.5, k * 4.4 + 0.5, alto + 4, alto + 11, -18.4, -17.9, mat.ranura));
   // Zócalo en talud sobre la plaza
-  g.add(caja(-76, 76, yBase, yBase + 14, -8, 16, mat.piedraMedia));
-  g.add(caja(-68, 68, yBase, yBase + 26, -8, 8, mat.piedraClara));
+  g.add(caja(-76, 76, yBase, yBase + 14, -8, 16, mat.muro));
+  g.add(caja(-68, 68, yBase, yBase + 26, -8, 8, mat.muro));
+  // Escalinata y losas del zócalo
+  for (let k = 0; k < 9; k++) g.add(caja(-30 + k * 0.6, 30 - k * 0.6, yBase, yBase + 1.5 * (k + 1), 16, 31 - k * 1.6, mat.muro));
+  for (let k = -7; k <= 7; k++) g.add(caja(k * 9 - 2.6, k * 9 + 2.6, yBase + 17.5, yBase + 22.5, 7.8, 8.3, mat.ranura));
   return g;
 }
 
@@ -103,33 +124,40 @@ function crearRanura() {
   const tira = (x0: number, x1: number, yMin: number, yMax: number, saliente: number, m: THREE.Material) => {
     const pos: number[] = [];
     const idx: number[] = [];
-    const n = 64;
+    const n = 96;
+    const pared = (x: number, y: number) => -c.profundidad * Math.sqrt(Math.max(0, 1 - (x * x + y * y) / (c.radio * c.radio)));
+    // Sección en U: canto, frente y canto, para que el marco tenga grueso
+    const seccion: [number, number][] = [[x0, -0.3], [x0, saliente], [x1, saliente], [x1, -0.3]];
     for (let i = 0; i <= n; i++) {
       const y = yMin + ((yMax - yMin) * i) / n;
-      for (const x of [x0, x1]) {
-        const q = Math.max(0, 1 - (x * x + y * y) / (c.radio * c.radio));
-        pos.push(x, y, -c.profundidad * Math.sqrt(q) + saliente);
+      const fondo = pared(0, y);
+      for (const [x, dz] of seccion) pos.push(x, y, fondo + dz);
+      if (i < n) for (let k = 0; k < 3; k++) {
+        const a = i * 4 + k;
+        idx.push(a, a + 1, a + 4, a + 1, a + 5, a + 4);
       }
-      if (i < n) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
     }
+    // Tapa superior
+    const z1 = pared(0, yMax), t = pos.length / 3;
+    pos.push(x0, yMax, z1 - 0.3, x1, yMax, z1 - 0.3, x1, yMax, z1 + saliente, x0, yMax, z1 + saliente);
+    idx.push(t, t + 1, t + 2, t, t + 2, t + 3);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setIndex(idx);
     geo.computeVertexNormals();
     const malla = new THREE.Mesh(geo, m);
-    malla.receiveShadow = true;
+    malla.receiveShadow = malla.castShadow = true;
     return malla;
   };
   const abajo = -c.radio * 0.98;
-  const marco = mat.marcoRanura.clone();
-  marco.side = THREE.DoubleSide;
-  g.add(tira(-0.5, 0.5, abajo, 0.15, 0.22, mat.ranura));
+  const marco = mat.marcoRanura;
+  g.add(tira(-0.5, 0.5, abajo, 0.15, 0.06, mat.ranura));
   for (const s of [-1, 1]) {
     for (let i = 0; i < 3; i++) {
       const a = s * (0.5 + i * 0.1);
-      g.add(tira(Math.min(a, a + s * 0.09), Math.max(a, a + s * 0.09), abajo, 1.2, 0.34 - i * 0.07, marco));
+      g.add(tira(Math.min(a, a + s * 0.09), Math.max(a, a + s * 0.09), abajo, 1.2 + i * 0.1, [0.24, 0.36, 0.48][i], marco));
     }
-    g.add(tira(Math.min(s * 0.8, s * 1.45), Math.max(s * 0.8, s * 1.45), abajo, -3.4, 0.12, marco));
+    g.add(tira(Math.min(s * 0.8, s * 1.45), Math.max(s * 0.8, s * 1.45), abajo, -3.4, 0.2, marco));
   }
   g.position.set(0, c.centroY, c.bordeZ);
   return g;

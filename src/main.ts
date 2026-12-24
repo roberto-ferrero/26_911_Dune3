@@ -3,6 +3,9 @@ import './ui/estilo.css';
 import { ControlCamara } from './camara/controlCamara';
 import { ENCUADRES_FIJOS } from './camara/encuadres';
 import { crearFachada } from './escena/fachada';
+import { alFondo } from './escena/capas';
+import { completarAo } from './escena/materiales';
+import { actualizarSombraLejana } from './escena/sombraLejana';
 import { crearLuz } from './escena/luz';
 import { crearMujer, crearTelasProvisionales } from './escena/mujer';
 import { crearMultitud } from './escena/multitud';
@@ -18,11 +21,11 @@ async function iniciar() {
   const params = new URLSearchParams(location.search);
   const contenedor = document.querySelector<HTMLDivElement>('#vista')!;
 
-  const renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: params.has('webgl') });
+  const renderer = new THREE.WebGPURenderer({ antialias: true, reversedDepthBuffer: true, forceWebGL: params.has('webgl') });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = 1.15;
+  renderer.toneMappingExposure = 1.22;
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   await renderer.init();
   contenedor.append(renderer.domElement);
@@ -32,7 +35,9 @@ async function iniciar() {
   const mujer = await crearMujer();
   const telas = crearTelasProvisionales();
   const multitud = crearMultitud(Number(params.get('densidad')) || 1);
-  escena.add(crearPlaza(), crearFachada(), crearPlataforma(), mujer.grupo, telas, multitud.grupo);
+  const plaza = crearPlaza();
+  escena.add(alFondo(plaza.grupo), crearFachada(), crearPlataforma(), mujer.grupo, telas, alFondo(multitud.grupo));
+  completarAo(escena);
 
   // La simulación escribe en posiciones arbitrarias de la memoria, algo que WebGL 2 no permite.
   const esWebGPU = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend === true;
@@ -102,6 +107,10 @@ async function iniciar() {
     const activo = control.actualizar(dt);
     tela?.ponerSol(luz.haciaSol);
     luz.haciaSol(mujer.haciaSol);
+    if (!multitud.haciaSol.equals(mujer.haciaSol)) {
+      multitud.haciaSol.copy(mujer.haciaSol);
+      actualizarSombraLejana(renderer, [plaza.volumenes], mujer.haciaSol);
+    }
     if (tela) mujer.soplo.copy(tela.viento.sobreElPelo);
     raton?.avanzar(dt);
     tela?.avanzar(dt, real);
@@ -113,6 +122,7 @@ async function iniciar() {
       flechas.actualizar();
     }
     luz.ajustarSombras(control.camara.position.length());
+    multitud.ajustarDetalle(control.camara.position);
     const dibujar = () => imagen.dibujar(control.camara);
     if (tela) tela.medir('dibujo', dibujar);
     else dibujar();
