@@ -1,5 +1,4 @@
 import * as THREE from 'three/webgpu';
-import '@fontsource/marcellus/latin-400.css';
 import './ui/estilo.css';
 import { Ritmo, elegirCalidad } from './calidad';
 import { ControlCamara } from './camara/controlCamara';

@@ -3,8 +3,9 @@
 Escena web en Three.js y WebGPU: una mujer de blanco con los brazos extendidos
 sobre un balcón brutalista, telas movidas por el viento y una multitud en la plaza.
 
-**Estado:** fase 6, escenario y multitud. Quince paños de gasa y una falda de raso se simulan en la GPU y chocan con el cuerpo
-y la plataforma. El viento sale del cursor, y se combina con vectores que se editan en la escena y ajustes que se guardan y se exportan en JSON.
+**Estado:** plan completo. Al empezar la música, la mujer alza los brazos y la mirada, y la cámara describe una órbita lenta
+a su alrededor. Quince paños de gasa y una falda de raso se simulan en la GPU. El viento combina ajustes y vectores que se
+editan en la escena, el soplo del cursor y el espectro de la música.
 
 ## Uso
 
@@ -16,7 +17,17 @@ npm run build:archivo  # un único HTML en dist/archivo, se abre con doble clic
 ```
 
 La simulación necesita WebGPU. Sin él, la maqueta se dibuja con WebGL 2 y las telas quietas. `?webgl` fuerza ese modo,
-`?encuadre=trasera` abre en un encuadre concreto y `?densidad=0.3` aligera la multitud.
+`?editor` abre el editor, `?encuadre=trasera` lo abre en un encuadre concreto, `?calidad=alta|media|baja` elige el nivel
+y `?densidad=0.3` aligera la multitud.
+
+## La función
+
+La portada carga la escena y ofrece empezar, elegir la música o abrir el editor. Mientras no se elige una grabación suena un coro
+sintético provisional. El archivo de audio se lee en el navegador, no se envía a ningún sitio, y queda recordado para la próxima vez.
+También vale dejarlo en `musica-local/`, que está fuera de git.
+
+La apertura de los brazos arranca con el primer sonido del archivo, no con su principio, y dura 14 s. La órbita da una vuelta cada 150 s.
+Al acabar la pieza, la mujer baja los brazos. Todo se cambia en la sección Función del editor.
 
 ## Controles
 
@@ -25,9 +36,12 @@ La simulación necesita WebGPU. Sin él, la maqueta se dibuja con WebGL 2 y las 
 | Orbitar / desplazar / acercar | Arrastrar / botón derecho / rueda |
 | Volar | W A S D, y Q E para bajar y subir |
 | Encuadres predefinidos | 1 a 9 |
-| Pausar la tela | Espacio |
-| Ocultar el panel | H |
+| Pausar | Espacio |
+| Cambiar entre la función y el editor | H |
+| Cámara en órbita, en el editor | O |
+| Volver a la portada | Esc |
 
+Arrastrar durante la función suelta la órbita, que se retoma sola.
 Los encuadres propios se guardan en el navegador y se pueden exportar a JSON.
 La focal es equivalente a un sensor de 36 mm de ancho y se refiere al marco.
 
@@ -40,6 +54,12 @@ El viento suma una dirección general, una corriente ascendente, hasta 8 vectore
 muestra los fps y los milisegundos de GPU; "Solo una tira" vuelve a la prueba de la fase 2.
 Los patrones están en `src/tela/parches.ts`: costura, dirección de salida, medidas, peso, rigidez y tejido de cada paño.
 
+## Cómo suena el viento
+
+Al cargar la música se calcula su espectro entero: ocho bandas entre 80 y 5.000 Hz, treinta veces por segundo, cada una
+normalizada con su propio máximo. Cada paño escucha una banda, y la señal recorre la tela desde la costura hasta la punta.
+"Música en el viento" decide qué parte del empuje depende de ella: con 0 % el viento es solo el de los ajustes.
+
 ## Estructura
 
 - `src/escena/medidas.ts`: medidas del escenario en metros, y qué es referencia y qué propuesta
@@ -49,11 +69,18 @@ Los patrones están en `src/tela/parches.ts`: costura, dirección de salida, med
 - `src/tela/`: simulador, viento, patrones de tela y material de gasa
 - `src/escena/figura.bin`: mallas de la mujer, generadas con `herramientas/figura`
 - `src/escena/imagen.ts`: desenfoque del fondo, halo, color y grano
-- `src/camara/`: cámara libre y encuadres
-- `src/ui/`: panel
+- `src/escena/pose.ts`: esqueleto de 16 huesos y paso de la pose relajada a la alzada
+- `src/musica/`: reproductor, espectro y coro provisional, que se genera con `herramientas/coro`
+- `src/experiencia/`: orden de la función y sus opciones
+- `src/calidad.ts`: niveles de calidad y resolución adaptable
+- `src/camara/`: cámara libre, órbita y encuadres
+- `src/ui/`: portada, panel y tipografía
+- `musica-local/`: tu grabación, fuera de git
 - `referencias-local/`: imágenes para superponer, fuera de git
 
 ## Material de terceros
 
 La anatomía parte de la malla y el esqueleto de [MakeHuman](https://github.com/makehumancommunity/mpfb2), con licencia CC0.
 La cara es una mezcla propia. El resto se genera por código.
+El título usa la tipografía [Marcellus](https://fonts.google.com/specimen/Marcellus), con licencia SIL OFL 1.1.
+La grabación de *Spem in alium* no se incluye: publicarla en la web exige permiso de quien tenga sus derechos.

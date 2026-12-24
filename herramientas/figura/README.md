@@ -10,11 +10,11 @@ El corpiño, el pelo, la piel y las cejas se generan aquí o en `src/escena/muje
 pip install bpy numpy scipy
 git clone https://github.com/makehumancommunity/mpfb2   # enlazar src/mpfb como extensión de Blender
 export MPFB=/ruta/a/mpfb2/src/mpfb
-python3 figura.py     # figura.blend: cuerpo, cara y pose
+python3 figura.py     # figura.blend y relajada.blend: cuerpo, cara y las dos poses
 python3 exportar.py   # malla.npz y puntos.json
 python3 armar.py      # figura.bin.gz: piel recortada, corpiño, mangas y 10.000 hebras de pelo
 cp figura.bin.gz ../../src/escena/figura.bin
-python3 ver.py tfs    # vistas previas con Cycles
+python3 ver.py tfs    # vistas previas con Cycles; con `relajada` al final, la otra pose
 ```
 
 Si cambia la pose, hay que pasar los puntos de `puntos.json` a `CUERPO`, en `src/escena/figura.ts`, y revisar `PERFIL` en `src/tela/cuerpo.ts`.
