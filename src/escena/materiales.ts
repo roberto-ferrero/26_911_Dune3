@@ -2,16 +2,16 @@ import * as THREE from 'three/webgpu';
 import { abs, color, float, fract, mix, mx_noise_float, positionLocal, smoothstep, vec3 } from 'three/tsl';
 
 const piedra = (hex: number, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) =>
-  new THREE.MeshStandardNodeMaterial({ color: hex, roughness: 0.95, metalness: 0, ...extra });
+  new THREE.MeshStandardNodeMaterial({ color: hex, roughness: 0.95, metalness: 0, envMapIntensity: 0.6, ...extra });
 
 function anillosConcavidad() {
   // positionLocal.xy tiene su origen en el eje de los anillos.
-  const m = piedra(0xffffff, { side: THREE.DoubleSide });
+  const m = piedra(0xffffff, { side: THREE.DoubleSide, envMapIntensity: 0.3 });
   const r = positionLocal.xy.length();
   const banda = abs(fract(r.mul(1.15)).sub(0.5)).mul(2);
   const surco = smoothstep(0.78, 0.97, banda);
   const grano = mx_noise_float(vec3(positionLocal.xy.mul(3), positionLocal.z.mul(9))).mul(0.5).add(0.5);
-  m.colorNode = mix(color(0x4f4036), color(0x352a24), surco).mul(float(0.82).add(grano.mul(0.36)));
+  m.colorNode = mix(color(0x43352c), color(0x2a201b), surco).mul(float(0.82).add(grano.mul(0.36)));
   return m;
 }
 

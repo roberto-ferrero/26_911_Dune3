@@ -1,24 +1,41 @@
 import * as THREE from 'three/webgpu';
-import { color, mix, normalWorldGeometry, smoothstep } from 'three/tsl';
+import { color, mix, normalWorldGeometry, normalize, positionLocal, smoothstep, vec3 } from 'three/tsl';
 
 export interface Sol { azimut: number; elevacion: number }
 
 /** Azimut 0 = desde el fondo de la plaza; negativo = desde la derecha de la mujer. */
 export const SOL_INICIAL: Sol = { azimut: -56, elevacion: 44 };
 
-export function crearLuz(escena: THREE.Scene) {
+/** Entorno sencillo para reflejos y luz ambiente: cielo claro, arena abajo y la concavidad oscura detrás. */
+function crearEntorno(renderer: THREE.WebGPURenderer) {
+  const escena = new THREE.Scene();
+  const n = normalize(positionLocal);
+  const cielo = mix(vec3(1.25, 1.02, 0.74), vec3(0.62, 0.78, 1.05), smoothstep(0.02, 0.55, n.y));
+  const suelo = mix(vec3(0.62, 0.45, 0.27), vec3(0.34, 0.25, 0.16), smoothstep(0, -0.7, n.y));
+  const abierto = mix(suelo, cielo, smoothstep(-0.03, 0.03, n.y));
+  const pared = vec3(0.13, 0.1, 0.08);
+  const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide });
+  m.colorNode = mix(abierto, pared, smoothstep(0.05, -0.35, n.z).mul(smoothstep(0.95, 0.6, n.y)).mul(0.85));
+  escena.add(new THREE.Mesh(new THREE.SphereGeometry(10, 48, 32), m));
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  return pmrem.fromScene(escena, 0.02).texture;
+}
+
+export function crearLuz(escena: THREE.Scene, renderer: THREE.WebGPURenderer) {
   const bruma = 0xe9d3a6;
   const y = normalWorldGeometry.y;
   escena.backgroundNode = mix(color(bruma), color(0xc9c3ad), smoothstep(0.02, 0.6, y));
   escena.fog = new THREE.FogExp2(bruma, 0.00022);
 
-  const sol = new THREE.DirectionalLight(0xffe6bd, 4.2);
+  const sol = new THREE.DirectionalLight(0xffe9c8, 4.4);
   sol.castShadow = true;
   sol.shadow.mapSize.set(4096, 4096);
   const s = sol.shadow.camera;
   sol.shadow.bias = -0.0004;
   sol.target.position.set(0, 3, -2);
-  escena.add(sol, sol.target, new THREE.HemisphereLight(0xf3e4c8, 0xa8835a, 1.15));
+  escena.add(sol, sol.target);
+  escena.environment = crearEntorno(renderer);
+  escena.environmentIntensity = 0.85;
 
   let actual = SOL_INICIAL;
   let alcance = 0;

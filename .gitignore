@@ -5,3 +5,4 @@ dist/
 # Fotogramas de la película: material ajeno, solo para uso local
 referencias-local/*
 !referencias-local/LEEME.md
+__pycache__/

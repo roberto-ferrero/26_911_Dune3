@@ -25,6 +25,9 @@ export const TELA_INICIAL: AjustesTela = { peso: 35, rigidez: 0.45, velocidad: 0
  * Vecinos de cada partícula en la rejilla: [Δi, Δj, peso, solo si se estira].
  * Los lejanos no impiden doblarse: llevan la tensión a lo largo de la tira en pocos pasos.
  */
+const NADIE = 0xffffffff;
+/** Marca de parche cerrado en `info`. */
+const CERRADO = 0x8000;
 type Vecino = [number, number, 'tejido' | 'sesgo' | 'pliegue' | 'lejano'];
 const VECINOS: Vecino[] = [
   [1, 0, 'tejido'], [-1, 0, 'tejido'], [0, 1, 'tejido'], [0, -1, 'tejido'],
@@ -39,7 +42,8 @@ const VECINOS: Vecino[] = [
  */
 export class SimuladorTela {
   readonly total: number;
-  readonly geometria: THREE.BufferGeometry;
+  /** Una malla por tejido; comparten las posiciones. */
+  readonly geometrias: { gasa: THREE.BufferGeometry; raso: THREE.BufferGeometry };
   readonly actual;
   readonly info;
 
@@ -55,10 +59,13 @@ export class SimuladorTela {
     this.total = parches.reduce((n, p) => n + p.nu * p.nv, 0);
     const n = this.total;
     const pos0 = new Float32Array(n * 4); // xyz, masa inversa
-    const reposo = new Float32Array(n * 4); // u, v en metros de tela; distancia máxima a la sujeción; peso relativo
-    const info = new Uint32Array(n * 4); // i, j, nu << 16 | nv, primer índice del parche
+    const reposo = new Float32Array(n * 4); // rigidez relativa; cuánto la levanta el viento; distancia máxima a la sujeción; peso relativo
+    const info = new Uint32Array(n * 4); // i, j, nu << 16 | cerrado << 15 | nv, primer índice del parche
+    const V = VECINOS.length;
+    const vecinos = new Uint32Array(n * V); // índice de cada vecino, o NADIE
+    const largos = new Float32Array(n * V); // distancia a la que descansa
     const uv = new Float32Array(n * 2);
-    const indices: number[] = [];
+    const indices = { gasa: [] as number[], raso: [] as number[] };
     let base = 0;
     for (const p of parches) {
       for (let i = 0; i < p.nu; i++) {
@@ -67,10 +74,20 @@ export class SimuladorTela {
           const q = p.posicion(i, j);
           pos0.set([q.x, q.y, q.z, i === 0 || (p.dosExtremos && i === p.nu - 1) ? 0 : 1], k * 4);
           const u = (i / (p.nu - 1)) * p.largo;
-          reposo.set([u, (j / (p.nv - 1)) * p.ancho, u, p.peso], k * 4);
-          info.set([i, j, (p.nu << 16) | p.nv, base], k * 4);
+          reposo.set([p.rigidez, p.tejido === 'raso' ? 0.15 : 1, u, p.peso], k * 4);
+          info.set([i, j, (p.nu << 16) | (p.cerrado ? CERRADO : 0) | p.nv, base], k * 4);
+          VECINOS.forEach(([di, dj], w) => {
+            const ii = i + di;
+            const jj = p.cerrado ? (j + dj + p.nv) % p.nv : j + dj;
+            const existe = ii >= 0 && ii < p.nu && jj >= 0 && jj < p.nv;
+            vecinos[k * V + w] = existe ? base + ii * p.nv + jj : NADIE;
+            if (existe) largos[k * V + w] = p.distancia(i, ii, dj);
+          });
           uv.set([i / (p.nu - 1), j / (p.nv - 1)], k * 2);
-          if (i < p.nu - 1 && j < p.nv - 1) indices.push(k, k + 1, k + p.nv, k + 1, k + p.nv + 1, k + p.nv);
+          if (i < p.nu - 1 && (p.cerrado || j < p.nv - 1)) {
+            const d = j < p.nv - 1 ? 1 : 1 - p.nv;
+            indices[p.tejido].push(k, k + d, k + p.nv, k + d, k + p.nv + d, k + p.nv);
+          }
         }
       }
       base += p.nu * p.nv;
@@ -79,6 +96,8 @@ export class SimuladorTela {
     const bInicial = instancedArray(pos0, 'vec4');
     const bReposo = instancedArray(reposo, 'vec4');
     const bInfo = instancedArray(info, 'uvec4');
+    const bVecinos = instancedArray(vecinos, 'uint');
+    const bLargos = instancedArray(largos, 'float');
     const bA = instancedArray(n, 'vec4'); // posición al empezar el paso
     const bB = instancedArray(n, 'vec4');
     const bC = instancedArray(n, 'vec4');
@@ -95,7 +114,7 @@ export class SimuladorTela {
 
     // El viento cambia despacio: basta calcularlo una vez por fotograma.
     this.soplar = Fn(() => {
-      bViento.element(instanceIndex).assign(vec4(viento.en(bA.element(instanceIndex).xyz), 0));
+      bViento.element(instanceIndex).assign(vec4(viento.en(bA.element(instanceIndex).xyz).mul(vec3(1, bReposo.element(instanceIndex).y, 1)), 0));
     })().compute(n);
 
     const predecir = Fn(() => {
@@ -126,24 +145,19 @@ export class SimuladorTela {
       const p = de.element(instanceIndex).toVar();
       const x = p.xyz.toVar();
       If(p.w.greaterThan(0), () => {
-        const inf = bInfo.element(instanceIndex).toVar();
-        const r = bReposo.element(instanceIndex).xy.toVar();
-        const nu = int(inf.z.shiftRight(16)), nv = int(inf.z.bitAnd(0xffff));
-        const i = int(inf.x), j = int(inf.y);
+        const rigidez = bReposo.element(instanceIndex).x;
         const suma = vec3(0).toVar();
         const peso = float(0).toVar();
-        for (const [di, dj, tipo] of VECINOS) {
-          const ii = i.add(di), jj = j.add(dj);
-          const dentro = ii.greaterThanEqual(0).and(ii.lessThan(nu)).and(jj.greaterThanEqual(0)).and(jj.lessThan(nv));
-          If(dentro, () => {
-            const o = int(inf.w).add(ii.mul(nv)).add(jj);
+        VECINOS.forEach(([, , tipo], w) => {
+          const lugar = instanceIndex.mul(V).add(w);
+          const o = bVecinos.element(lugar).toVar();
+          If(o.notEqual(NADIE), () => {
             const q = de.element(o).toVar();
             const d = q.xyz.sub(x).toVar();
             const l = max(length(d), 1e-6).toVar();
-            const l0 = length(bReposo.element(o).xy.sub(r));
-            const c = l.sub(l0).toVar();
+            const c = l.sub(bLargos.element(lugar)).toVar();
             const reparto = float(1).div(q.w.add(1)); // un vecino sujeto no cede
-            const k = pesos[tipo];
+            const k = tipo === 'pliegue' ? pesos[tipo].mul(rigidez) : pesos[tipo];
             const aplicar = () => {
               suma.addAssign(d.div(l).mul(c).mul(reparto).mul(k));
               peso.addAssign(k);
@@ -151,7 +165,7 @@ export class SimuladorTela {
             if (tipo === 'lejano') If(c.greaterThan(0), aplicar);
             else aplicar();
           });
-        }
+        });
         x.addAssign(suma.div(max(peso, 1e-4)).mul(1.35));
       });
       a.element(instanceIndex).assign(vec4(x, p.w));
@@ -182,10 +196,16 @@ export class SimuladorTela {
     const vuelta = resolver(bC, bB);
     this.paso = [predecir, ida, vuelta, ida, vuelta, cerrar];
 
-    this.geometria = new THREE.BufferGeometry();
-    this.geometria.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
-    this.geometria.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    this.geometria.setIndex(indices);
+    const posicion = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
+    const uvs = new THREE.BufferAttribute(uv, 2);
+    const geometria = (idx: number[]) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', posicion);
+      g.setAttribute('uv', uvs);
+      g.setIndex(idx);
+      return g;
+    };
+    this.geometrias = { gasa: geometria(indices.gasa), raso: geometria(indices.raso) };
   }
 
   reiniciar() { this.reiniciarAntes = true; }
@@ -213,7 +233,8 @@ export class SimuladorTela {
 
   liberar() {
     for (const c of [this.inicio, this.soplar, ...new Set(this.paso)]) c.dispose();
-    this.geometria.dispose();
+    this.geometrias.gasa.dispose();
+    this.geometrias.raso.dispose();
   }
 }
 
@@ -224,12 +245,13 @@ export function normalDe(b: BufferVec4, info: THREE.Node<'uvec4'>, indice: THREE
   const inf = info.toVar();
   const k = int(indice);
   const i = int(inf.x), j = int(inf.y);
-  const nu = int(inf.z.shiftRight(16)), nv = int(inf.z.bitAnd(0xffff));
+  const nu = int(inf.z.shiftRight(16)), nv = int(inf.z.bitAnd(0x7fff));
+  const cerrado = inf.z.bitAnd(CERRADO).notEqual(0);
   const uno = int(1), cero = int(0);
   const arriba = k.add(i.add(1).lessThan(nu).select(nv, cero));
   const abajo = k.sub(i.greaterThan(0).select(nv, cero));
-  const der = k.add(j.add(1).lessThan(nv).select(uno, cero));
-  const izq = k.sub(j.greaterThan(0).select(uno, cero));
+  const der = k.add(j.add(1).lessThan(nv).select(uno, cerrado.select(nv.sub(1).negate(), cero)));
+  const izq = k.sub(j.greaterThan(0).select(uno, cerrado.select(nv.sub(1).negate(), cero)));
   const c = cross(b.element(arriba).xyz.sub(b.element(abajo).xyz), b.element(der).xyz.sub(b.element(izq).xyz)).toVar();
   return c.div(sqrt(max(dot(c, c), 1e-14)));
 }

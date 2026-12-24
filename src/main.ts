@@ -4,11 +4,12 @@ import { ControlCamara } from './camara/controlCamara';
 import { ENCUADRES_FIJOS } from './camara/encuadres';
 import { crearFachada } from './escena/fachada';
 import { crearLuz } from './escena/luz';
-import { crearManiqui, crearTelasProvisionales } from './escena/mujer';
+import { crearMujer, crearTelasProvisionales } from './escena/mujer';
 import { crearMultitud } from './escena/multitud';
 import { crearPlataforma } from './escena/plataforma';
 import { crearPlaza } from './escena/plaza';
 import { Raton } from './tela/raton';
+import { crearImagen } from './escena/imagen';
 import { TelaViva } from './tela/telaViva';
 import { Flechas } from './ui/flechas';
 import { crearPanel } from './ui/panel';
@@ -27,10 +28,11 @@ async function iniciar() {
   contenedor.append(renderer.domElement);
 
   const escena = new THREE.Scene();
-  const luz = crearLuz(escena);
+  const luz = crearLuz(escena, renderer);
+  const mujer = await crearMujer();
   const telas = crearTelasProvisionales();
   const multitud = crearMultitud(Number(params.get('densidad')) || 1);
-  escena.add(crearPlaza(), crearFachada(), crearPlataforma(), crearManiqui(), telas, multitud.grupo);
+  escena.add(crearPlaza(), crearFachada(), crearPlataforma(), mujer.grupo, telas, multitud.grupo);
 
   // La simulación escribe en posiciones arbitrarias de la memoria, algo que WebGL 2 no permite.
   const esWebGPU = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend === true;
@@ -39,6 +41,8 @@ async function iniciar() {
     escena.add(tela.grupo);
     telas.visible = false;
   }
+
+  const imagen = crearImagen(renderer, escena);
 
   // Con la tela en pausa, solo se dibuja cuando algo cambia.
   let sucio = true;
@@ -65,7 +69,7 @@ async function iniciar() {
       control.actualizar(0);
       const conFlechas = flechas?.grupo.visible;
       if (flechas) flechas.grupo.visible = false; // la captura sale limpia
-      renderer.render(escena, control.camara);
+      imagen.dibujar(control.camara);
       if (flechas) flechas.grupo.visible = conFlechas!;
       const { x, y, ancho, alto } = control.marco;
       const k = renderer.getPixelRatio();
@@ -97,6 +101,8 @@ async function iniciar() {
     antes = ahora;
     const activo = control.actualizar(dt);
     tela?.ponerSol(luz.haciaSol);
+    luz.haciaSol(mujer.haciaSol);
+    if (tela) mujer.soplo.copy(tela.viento.sobreElPelo);
     raton?.avanzar(dt);
     tela?.avanzar(dt, real);
     if (!activo && !sucio && (!tela || tela.pausada)) return;
@@ -107,7 +113,7 @@ async function iniciar() {
       flechas.actualizar();
     }
     luz.ajustarSombras(control.camara.position.length());
-    const dibujar = () => renderer.render(escena, control.camara);
+    const dibujar = () => imagen.dibujar(control.camara);
     if (tela) tela.medir('dibujo', dibujar);
     else dibujar();
   });

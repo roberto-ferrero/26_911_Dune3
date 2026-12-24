@@ -9,10 +9,17 @@ export interface Parche {
   ancho: number;
   /** Peso respecto al del panel de control. */
   peso: number;
+  /** Resistencia a doblarse respecto a la del panel. */
+  rigidez: number;
+  tejido: 'gasa' | 'raso';
+  /** El último hilo se une al primero, como en una falda. */
+  cerrado: boolean;
   /** También está sujeta la última fila. */
   dosExtremos: boolean;
   /** Posición inicial de cada partícula. */
   posicion(i: number, j: number): THREE.Vector3;
+  /** Distancia entre dos partículas con la tela extendida. `dj` ya tiene en cuenta el cierre. */
+  distancia(i: number, i2: number, dj: number): number;
 }
 
 interface Patron {
@@ -45,7 +52,8 @@ function pano(p: Patron): Parche {
   };
   const hilo = p.ancho / (p.nv - 1);
   return {
-    nombre: p.nombre, nu: p.nu, nv: p.nv, largo: p.largo, ancho: p.ancho, peso: p.peso ?? 1, dosExtremos: !!p.final,
+    nombre: p.nombre, nu: p.nu, nv: p.nv, largo: p.largo, ancho: p.ancho, peso: p.peso ?? 1, rigidez: 1, tejido: 'gasa', cerrado: false, dosExtremos: !!p.final,
+    distancia: (i, i2, dj) => Math.hypot(((i2 - i) * p.largo) / (p.nu - 1), dj * hilo),
     posicion(i, j) {
       const s = i / (p.nu - 1);
       const t = j / (p.nv - 1);
@@ -64,11 +72,11 @@ function pano(p: Patron): Parche {
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const entre = (a: THREE.Vector3, b: THREE.Vector3) => (t: number) => a.clone().lerp(b, t);
 
-/** Costura por encima del brazo, entre el hombro (0) y la muñeca (1). */
+/** Costura por encima de la manga, entre el hombro (0) y la muñeca (1). */
 function brazo(lado: 1 | -1, desde: number, hasta: number) {
   const curva = lado > 0
-    ? [v(0.17, 1.455, 0), v(0.46, 1.435, 0.05), v(0.7, 1.455, 0.13)]
-    : [v(-0.17, 1.455, 0), v(-0.46, 1.455, 0.03), v(-0.69, 1.515, 0.09)];
+    ? [v(0.16, 1.428, -0.025), v(0.28, 1.412, -0.01), v(0.41, 1.406, 0.015), v(0.52, 1.404, 0.045), v(0.62, 1.415, 0.075)]
+    : [v(-0.16, 1.428, -0.025), v(-0.28, 1.42, -0.02), v(-0.41, 1.424, -0.003), v(-0.52, 1.442, 0.02), v(-0.62, 1.48, 0.045)];
   const linea = new THREE.CatmullRomCurve3(curva);
   return (t: number) => linea.getPoint(desde + (hasta - desde) * t);
 }
@@ -76,48 +84,90 @@ function brazo(lado: 1 | -1, desde: number, hasta: number) {
 /** Abre la salida en abanico alrededor de una dirección. */
 const abanico = (centro: THREE.Vector3, apertura: THREE.Vector3) => (t: number) => centro.clone().addScaledVector(apertura, t - 0.5);
 
+/** Contorno de la cintura, por fuera del corpiño. El ángulo 0 mira a la plaza. */
+const cintura = (angulo: number, holgura = 0) => v((0.141 + holgura) * Math.sin(angulo), 1.064, 0.033 + (0.097 + holgura) * Math.cos(angulo));
+
+/** Punto del escote justo por fuera del cuerpo con el que choca la tela. */
+const pecho = (x: number, y: number) => {
+  const k = (y - 1.36) / 0.04;
+  const [rx, rz, cz] = [0.17 - 0.018 * k, 0.102 - 0.024 * k, -0.02 - 0.015 * k];
+  return v(x, y, cz + (rz + 0.011) * Math.sqrt(1 - (x / (rx + 0.011)) ** 2));
+};
+
+/**
+ * Falda de raso cortada al bies: un sector de corona circular, liso en la cadera
+ * y con vuelo en el bajo. Es algo más larga que la pierna para posarse en el suelo.
+ */
+function falda(): Parche {
+  const nu = 84, nv = 216, largo = 1.17, vuelo = 4;
+  const contorno = Array.from({ length: 400 }, (_, k) => cintura((k / 400) * 2 * Math.PI)
+    .distanceTo(cintura(((k + 1) / 400) * 2 * Math.PI))).reduce((a, b) => a + b);
+  const sector = (vuelo - contorno) / largo;
+  const r0 = contorno / sector;
+  return {
+    nombre: 'falda', nu, nv, largo, ancho: contorno, peso: 16, rigidez: 2.5, tejido: 'raso', cerrado: true, dosExtremos: false,
+    posicion(i, j) {
+      const s = i / (nu - 1), a = (j / nv) * 2 * Math.PI;
+      const q = cintura(a);
+      const abre = 0.48 * s * largo * 0.86;
+      return q.add(v(Math.sin(a) * abre, -s * largo * 0.86, Math.cos(a) * abre * 0.9));
+    },
+    distancia(i, i2, dj) {
+      const r1 = r0 + (i * largo) / (nu - 1), r2 = r0 + (i2 * largo) / (nu - 1);
+      return Math.sqrt(Math.max(0, r1 * r1 + r2 * r2 - 2 * r1 * r2 * Math.cos((dj * sector) / nv)));
+    },
+  };
+}
+
 /** La tira suelta de la fase 2, sobre el antebrazo izquierdo. */
 export const unaTira = (): Parche[] => [
   pano({ nombre: 'tira', nu: 96, nv: 24, largo: 1.7, ancho: 0.55, costura: brazo(1, 0.72, 0.97), salida: abanico(v(0.35, 1, -0.05), v(0.25, 0, 0)) }),
 ];
 
-/** Todas las telas de la escena, unas 37.000 partículas. */
+/** Todas las telas de la escena, unas 53.000 partículas. */
 export function vestuario(): Parche[] {
   const lista: Patron[] = [];
   for (const s of [1, -1] as const) {
     const l = s > 0 ? 'izquierda' : 'derecha';
     // Haces que suben desde el antebrazo
     lista.push(
-      { nombre: `haz-largo-${l}`, nu: 96, nv: 20, largo: 1.85, ancho: 0.46, costura: brazo(s, 0.8, 0.98), salida: abanico(v(s * 0.3, 1, -0.05), v(s * 0.2, 0, 0)) },
-      { nombre: `haz-corto-${l}`, nu: 96, nv: 20, largo: 1.45, ancho: 0.5, costura: brazo(s, 0.62, 0.8), salida: abanico(v(s * 0.75, 1, -0.2), v(s * 0.2, 0, 0)) },
+      { nombre: `haz-largo-${l}`, nu: 96, nv: 26, largo: 1.9, ancho: 0.62, costura: brazo(s, 0.8, 0.98), salida: abanico(v(s * 0.3, 1, -0.05), v(s * 0.2, 0, 0)) },
+      { nombre: `haz-corto-${l}`, nu: 96, nv: 26, largo: 1.5, ancho: 0.64, costura: brazo(s, 0.62, 0.8), salida: abanico(v(s * 0.75, 1, -0.2), v(s * 0.2, 0, 0)) },
       // Lo que cae a los lados pesa más: si no, la corriente ascendente lo levanta todo
       // Banda que cuelga por detrás de la muñeca
-      { nombre: `banda-${l}`, nu: 80, nv: 20, largo: 1.3, ancho: 0.34, peso: 12, costura: (t) => brazo(s, 0.7, 0.92)(t).add(v(0, -0.02, -0.045)), salida: abanico(v(s * 0.35, -1, -0.35), v(s * 0.15, 0, 0)) },
+      { nombre: `banda-${l}`, nu: 80, nv: 20, largo: 1.3, ancho: 0.4, peso: 8, costura: (t) => brazo(s, 0.7, 0.92)(t).add(v(0, -0.03, -0.045)), salida: abanico(v(s * 0.35, -1, -0.35), v(s * 0.15, 0, 0)) },
       // Paño ancho, del hombro al codo
       { nombre: `manto-${l}`, nu: 72, nv: 44, largo: 1.25, ancho: 0.95, peso: s > 0 ? 7 : 4.5, costura: (t) => brazo(s, 0.08, 0.58)(t).add(v(0, -0.01, -0.05)), salida: abanico(v(s * 0.9, -0.15, -0.6), v(s * 0.1, -0.5, 0)) },
       // Capa abierta, de la espalda al suelo
-      { nombre: `capa-${l}`, nu: 72, nv: 36, largo: 1.4, ancho: 0.8, peso: 8, costura: entre(v(s * 0.1, 1.4, -0.105), v(s * 0.19, 1.42, -0.055)), salida: abanico(v(s * 0.4, -1, -0.55), v(s * 0.5, 0, 0.1)) },
+      { nombre: `capa-${l}`, nu: 72, nv: 36, largo: 1.4, ancho: 0.8, peso: 8, costura: entre(v(s * 0.115, 1.33, -0.112), v(s * 0.16, 1.405, -0.075)), salida: abanico(v(s * 0.4, -1, -0.55), v(s * 0.5, 0, 0.1)) },
     );
   }
 
   // Velo: una parte cae hacia atrás y otra pasa sobre la cara hasta el pecho
-  const coronilla = (z: number) => (t: number) => {
-    const a = (t - 0.5) * 2.5;
-    return v(0.132 * Math.sin(a), 1.64 + 0.132 * Math.cos(a), z);
+  const coronilla = (z: number, arco: number) => (t: number) => {
+    const a = (t - 0.5) * arco;
+    return v(0.118 * Math.sin(a), 1.602 + 0.12 * Math.cos(a), z);
   };
   lista.push(
-    { nombre: 'velo-espalda', nu: 72, nv: 44, largo: 1.35, ancho: 0.95, costura: coronilla(-0.012), salida: abanico(v(0, 0.1, -1), v(0.5, 0, 0)) },
-    { nombre: 'velo-cara', nu: 40, nv: 36, largo: 0.6, ancho: 0.6, costura: coronilla(0.012), salida: () => v(0, 0.25, 1), final: entre(v(-0.16, 1.41, 0.095), v(0.16, 1.41, 0.095)) },
+    { nombre: 'velo-espalda', nu: 72, nv: 44, largo: 1.35, ancho: 0.95, costura: coronilla(-0.068, 2.5), salida: abanico(v(0, 0.1, -1), v(0.5, 0, 0)) },
+    { nombre: 'velo-cara', nu: 40, nv: 36, peso: 6, largo: 0.45, ancho: 0.38, costura: coronilla(-0.045, 3.6), salida: () => v(0, 0.25, 1), final: (t) => pecho((t - 0.5) * 0.24, 1.37) },
   );
 
-  // Sobrefalda: cuatro paños alrededor de la cintura
-  for (let k = 0; k < 4; k++) {
-    const angulo = (t: number) => ((k + t) / 4) * Math.PI * 2 + Math.PI / 4;
+  // Gasa fruncida que cubre el corpiño, del escote a la cintura
+  lista.push({
+    nombre: 'pechera', nu: 32, nv: 48, largo: 0.36, ancho: 0.62, peso: 4,
+    costura: (t) => pecho((t - 0.5) * 0.28, 1.388), salida: () => v(0, 0, 1),
+    final: (t) => cintura((t - 0.5) * 2.4, 0.006),
+  });
+
+  // Dos paños transparentes a los lados de la falda
+  for (const s of [1, -1]) {
+    const angulo = (t: number) => s * (0.35 + t * 1.75);
     lista.push({
-      nombre: `falda-${k}`, nu: 60, nv: 34, largo: 1.12, ancho: 0.85, peso: 5,
-      costura: (t) => v(0.15 * Math.sin(angulo(t)), 1.05, 0.108 * Math.cos(angulo(t))),
-      salida: (t) => v(0.42 * Math.sin(angulo(t)), -1, 0.38 * Math.cos(angulo(t))),
+      nombre: `sobrefalda-${s > 0 ? 'izquierda' : 'derecha'}`, nu: 60, nv: 34, largo: 1.12, ancho: 1, peso: 14,
+      costura: (t) => cintura(angulo(t), 0.012),
+      salida: (t) => v(0.55 * Math.sin(angulo(t)), -1, 0.5 * Math.cos(angulo(t))),
     });
   }
-  return lista.map(pano);
+  return [falda(), ...lista.map(pano)];
 }

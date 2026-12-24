@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { escribirActual, leerActual, type Ajuste } from './ajustes';
-import { crearGasa } from './gasa';
+import { crearGasa, crearRaso } from './gasa';
 import { unaTira, vestuario } from './parches';
 import { SimuladorTela, TELA_INICIAL, type AjustesTela } from './simulador';
 import { Viento } from './viento';
@@ -15,7 +15,7 @@ export class TelaViva {
   pausada = false;
   sim!: SimuladorTela;
 
-  private malla!: THREE.Mesh;
+  private mallas: THREE.Mesh[] = [];
   private haciaSol = new THREE.Vector3(0, 1, 0);
   private reloj: THREE.GPUTimer;
   private turno = 0;
@@ -33,18 +33,23 @@ export class TelaViva {
 
   /** Cambia entre el vestuario completo y una sola tira. */
   montar(completo: boolean) {
-    if (this.malla) {
-      this.grupo.remove(this.malla);
-      (this.malla.material as THREE.Material).dispose();
-      this.sim.liberar();
+    for (const m of this.mallas) {
+      this.grupo.remove(m);
+      (m.material as THREE.Material).dispose();
     }
+    if (this.mallas.length) this.sim.liberar();
     this.sim = new SimuladorTela(completo ? vestuario() : unaTira(), this.viento, this.ajustesTela);
-    const { material, haciaSol } = crearGasa(this.sim);
-    haciaSol.value = this.haciaSol;
-    this.malla = new THREE.Mesh(this.sim.geometria, material);
-    this.malla.frustumCulled = false;
-    this.malla.castShadow = true;
-    this.grupo.add(this.malla);
+    const luz = { haciaSol: this.haciaSol };
+    const { gasa, raso } = this.sim.geometrias;
+    this.mallas = [new THREE.Mesh(gasa, crearGasa(this.sim, luz))];
+    if (raso.index!.count) this.mallas.push(new THREE.Mesh(raso, crearRaso(this.sim, luz)));
+    for (const m of this.mallas) {
+      m.frustumCulled = false;
+      m.castShadow = true;
+      m.renderOrder = m.geometry === gasa ? 2 : 0;
+      this.grupo.add(m);
+    }
+    if (this.mallas[1]) this.mallas[1].receiveShadow = true;
     this.medidas.particulas = this.sim.total;
   }
 
