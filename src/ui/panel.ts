@@ -1,0 +1,298 @@
+import type * as THREE from 'three/webgpu';
+import type { ControlCamara, Marco } from '../camara/controlCamara';
+import { ENCUADRES_FIJOS, FORMATOS, escribirGuardados, leerGuardados, validar, type Encuadre } from '../camara/encuadres';
+import { SOL_INICIAL, type Sol } from '../escena/luz';
+
+interface Opciones {
+  control: ControlCamara;
+  luz: { fijar(s: Sol): void };
+  capas: { telas: THREE.Object3D; multitud: THREE.Object3D };
+  esWebGPU: boolean;
+  personas: number;
+  pedir(): void;
+  recolocar(): void;
+  capturar(): HTMLCanvasElement;
+}
+
+// Imágenes locales opcionales; la carpeta no se sube al repositorio.
+const locales = import.meta.glob<string>('../../referencias-local/*.jpg', { eager: true, query: '?inline', import: 'default' });
+const imagenes: Record<string, string> = {};
+for (const [ruta, url] of Object.entries(locales)) imagenes[ruta.split('/').pop()!.replace('.jpg', '')] = url;
+
+const PLANTILLA = `
+<div class="marco" aria-hidden="true"><img alt="" hidden><i class="tercios"></i></div>
+<aside class="panel">
+  <h1>Maqueta del escenario</h1>
+  <section>
+    <h2>Encuadres</h2>
+    <ol class="lista fijos"></ol>
+    <ol class="lista propios"></ol>
+    <form class="guardar">
+      <input name="nombre" aria-label="Nombre del encuadre" placeholder="Nombre del encuadre" maxlength="60" autocomplete="off">
+      <button>Guardar</button>
+    </form>
+    <p class="fila">
+      <button type="button" data-a="exportar">Exportar</button>
+      <button type="button" data-a="importar">Importar</button>
+      <button type="button" data-a="captura">Captura PNG</button>
+    </p>
+    <p class="estado" role="status"></p>
+  </section>
+  <section>
+    <h2>Cámara</h2>
+    <label>Focal <output data-o="focal"></output><input type="range" data-r="focal" min="2.64" max="5.7" step="0.005"></label>
+    <label>Giro <output data-o="giro"></output><input type="range" data-r="giro" min="-15" max="15" step="0.25"></label>
+    <div class="formatos" role="group" aria-label="Formato"></div>
+    <label class="si"><input type="checkbox" data-c="tercios"> Guía de tercios</label>
+  </section>
+  <section>
+    <h2>Referencia</h2>
+    <label>Opacidad <output data-o="opacidad"></output><input type="range" data-r="opacidad" min="0" max="1" step="0.01" value="0"></label>
+    <p class="fila"><button type="button" data-a="imagen">Cargar imagen</button></p>
+  </section>
+  <section>
+    <h2>Escena</h2>
+    <label>Dirección del sol <output data-o="azimut"></output><input type="range" data-r="azimut" min="-180" max="180" step="1"></label>
+    <label>Altura del sol <output data-o="elevacion"></output><input type="range" data-r="elevacion" min="5" max="88" step="1"></label>
+    <label class="si"><input type="checkbox" data-c="telas" checked> Telas provisionales</label>
+    <label class="si"><input type="checkbox" data-c="multitud" checked> Multitud</label>
+  </section>
+  <footer>
+    <p>Arrastrar: orbitar. Botón derecho: desplazar. Rueda: acercar. W A S D, Q E: volar. 1 a 8: encuadres. H: ocultar panel.</p>
+    <p class="datos"></p>
+  </footer>
+</aside>`;
+
+const ANCHO_PANEL = 280;
+
+export function crearPanel(o: Opciones) {
+  const raiz = document.createElement('div');
+  raiz.innerHTML = PLANTILLA;
+  document.body.append(raiz);
+  const $ = <T extends HTMLElement>(s: string) => raiz.querySelector<T>(s)!;
+  const { control } = o;
+
+  const marco = $('.marco');
+  const img = $<HTMLImageElement>('.marco img');
+  const estado = $('.estado');
+  const rango = (n: string) => $<HTMLInputElement>(`[data-r="${n}"]`);
+  const salida = (n: string, t: string) => { $(`[data-o="${n}"]`).textContent = t; };
+
+  let propios = leerGuardados();
+  let elegido: string | null = null;
+  let oculto = false;
+  let imagenPropia: string | null = null;
+  const sol = { ...SOL_INICIAL };
+
+  $('.datos').textContent =
+    `${o.esWebGPU ? 'WebGPU' : 'WebGL 2 (este navegador no ofrece WebGPU)'}, ${o.personas.toLocaleString('es-ES')} personas`;
+
+  // --- Encuadres ---
+  function pintarListas() {
+    const fila = (e: Encuadre, i: number) => {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.id = e.id;
+      const nombre = document.createElement('span');
+      nombre.textContent = e.nombre;
+      b.append(nombre);
+      const nota = document.createElement('small');
+      nota.textContent = i < ENCUADRES_FIJOS.length && e.fijo ? `${i + 1}` : `${Math.round(e.focal)} mm`;
+      b.append(nota);
+      b.addEventListener('click', () => elegir(e));
+      li.append(b);
+      if (!e.fijo) {
+        const x = document.createElement('button');
+        x.type = 'button';
+        x.className = 'borrar';
+        x.textContent = '×';
+        x.setAttribute('aria-label', `Borrar ${e.nombre}`);
+        x.addEventListener('click', () => { propios = propios.filter((p) => p !== e); persistir(`«${e.nombre}» borrado.`); });
+        li.append(x);
+      }
+      return li;
+    };
+    $('.fijos').replaceChildren(...ENCUADRES_FIJOS.map(fila));
+    $('.propios').replaceChildren(...propios.map(fila));
+    marcar(elegido);
+  }
+
+  function persistir(mensaje: string) {
+    const ok = escribirGuardados(propios);
+    estado.textContent = ok ? mensaje : 'El navegador no permite guardar. Usa Exportar para conservar los encuadres.';
+    pintarListas();
+  }
+
+  function marcar(id: string | null) {
+    elegido = id;
+    raiz.querySelectorAll<HTMLElement>('[data-id]').forEach((b) => b.setAttribute('aria-current', String(b.dataset.id === id)));
+  }
+
+  function elegir(e: Encuadre, inmediato = false) {
+    if (control.formato !== e.formato) {
+      control.formato = e.formato;
+      o.recolocar();
+    }
+    pintarFormatos();
+    ponerImagen(e.referencia);
+    control.ir(e, inmediato);
+    marcar(e.id);
+  }
+
+  function ponerImagen(referencia?: string) {
+    const url = imagenPropia ?? (referencia ? imagenes[referencia] : undefined);
+    if (url) img.src = url;
+    img.hidden = !url;
+  }
+
+  $('.guardar').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const campo = (ev.target as HTMLFormElement).elements.namedItem('nombre') as HTMLInputElement;
+    const e = control.actual(campo.value.trim() || `Encuadre ${propios.length + 1}`);
+    propios.push(e);
+    campo.value = '';
+    campo.blur();
+    elegido = e.id;
+    persistir(`«${e.nombre}» guardado en este navegador.`);
+  });
+
+  function descargar(url: string, nombre: string) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nombre;
+    a.click();
+  }
+
+  function pedirArchivo(tipo: string, leer: (f: File) => void) {
+    const i = document.createElement('input');
+    i.type = 'file';
+    i.accept = tipo;
+    i.addEventListener('change', () => { if (i.files?.[0]) leer(i.files[0]); });
+    i.click();
+  }
+
+  const acciones: Record<string, () => void> = {
+    exportar() {
+      if (!propios.length) { estado.textContent = 'Todavía no hay encuadres guardados.'; return; }
+      const url = URL.createObjectURL(new Blob([JSON.stringify(propios, null, 2)], { type: 'application/json' }));
+      descargar(url, 'encuadres.json');
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    },
+    importar() {
+      pedirArchivo('application/json', async (f) => {
+        let nuevos: Encuadre[] = [];
+        try { nuevos = validar(JSON.parse(await f.text())); } catch { /* se avisa abajo */ }
+        if (!nuevos.length) { estado.textContent = 'Ese archivo no contiene encuadres válidos.'; return; }
+        propios.push(...nuevos);
+        persistir(nuevos.length === 1 ? '1 encuadre importado.' : `${nuevos.length} encuadres importados.`);
+      });
+    },
+    captura() {
+      descargar(o.capturar().toDataURL('image/png'), 'encuadre.png');
+    },
+    imagen() {
+      pedirArchivo('image/*', (f) => {
+        if (imagenPropia) URL.revokeObjectURL(imagenPropia);
+        imagenPropia = URL.createObjectURL(f);
+        ponerImagen();
+        if (Number(rango('opacidad').value) === 0) rango('opacidad').value = '0.5';
+        opacidad();
+      });
+    },
+  };
+  raiz.addEventListener('click', (ev) => {
+    const a = (ev.target as HTMLElement).dataset.a;
+    if (a) acciones[a]?.();
+  });
+
+  // --- Cámara ---
+  function pintarFormatos() {
+    $('.formatos').replaceChildren(...Object.keys(FORMATOS).map((f) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = f;
+      b.setAttribute('aria-pressed', String(f === control.formato));
+      b.addEventListener('click', () => { control.formato = f; pintarFormatos(); o.recolocar(); });
+      return b;
+    }));
+  }
+  rango('focal').addEventListener('input', (e) => {
+    control.focal = Math.exp(Number((e.target as HTMLInputElement).value));
+    marcar(null);
+    control.aplicarOptica();
+  });
+  rango('giro').addEventListener('input', (e) => {
+    control.giro = Number((e.target as HTMLInputElement).value);
+    marcar(null);
+    o.pedir();
+  });
+
+  // --- Referencia y escena ---
+  function opacidad() {
+    const v = Number(rango('opacidad').value);
+    img.style.opacity = String(v);
+    salida('opacidad', `${Math.round(v * 100)} %`);
+  }
+  rango('opacidad').addEventListener('input', opacidad);
+
+  function pintarSol() {
+    rango('azimut').value = String(sol.azimut);
+    rango('elevacion').value = String(sol.elevacion);
+    salida('azimut', `${sol.azimut}°`);
+    salida('elevacion', `${sol.elevacion}°`);
+  }
+  for (const clave of ['azimut', 'elevacion'] as const) {
+    rango(clave).addEventListener('input', (e) => {
+      sol[clave] = Number((e.target as HTMLInputElement).value);
+      pintarSol();
+      o.luz.fijar(sol);
+      o.pedir();
+    });
+  }
+  raiz.addEventListener('change', (ev) => {
+    const c = ev.target as HTMLInputElement;
+    if (c.dataset.c === 'tercios') marco.classList.toggle('con-tercios', c.checked);
+    if (c.dataset.c === 'telas') o.capas.telas.visible = c.checked;
+    if (c.dataset.c === 'multitud') o.capas.multitud.visible = c.checked;
+    o.pedir();
+  });
+
+  addEventListener('keydown', (e) => {
+    if (e.target instanceof HTMLInputElement && e.target.type === 'text') return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.toLowerCase() === 'h') {
+      oculto = !oculto;
+      raiz.classList.toggle('sin-panel', oculto);
+      o.recolocar();
+    }
+    const n = Number(e.key);
+    if (n >= 1 && n <= ENCUADRES_FIJOS.length) elegir(ENCUADRES_FIJOS[n - 1]);
+  });
+
+  pintarListas();
+  pintarFormatos();
+  pintarSol();
+  opacidad();
+
+  return {
+    elegir,
+    marcar,
+    /** En pantallas estrechas el panel ocupa la mitad inferior y la vista, la superior. */
+    altoVista: () => (innerWidth < 720 && !oculto ? Math.floor(innerHeight / 2) : innerHeight),
+    zonaUtil(w: number, h: number): Marco {
+      const panel = oculto || w < 720 ? 0 : ANCHO_PANEL;
+      const m = oculto ? 0 : 16;
+      return { x: panel + m, y: m, ancho: w - panel - m * 2, alto: h - m * 2 };
+    },
+    colocarMarco(m: Marco) {
+      Object.assign(marco.style, { left: `${m.x}px`, top: `${m.y}px`, width: `${m.ancho}px`, height: `${m.alto}px` });
+    },
+    refrescar() {
+      rango('focal').value = String(Math.log(control.focal));
+      rango('giro').value = String(control.giro);
+      salida('focal', `${Math.round(control.focal)} mm`);
+      salida('giro', `${control.giro.toFixed(1).replace('.', ',')}°`);
+    },
+  };
+}
