@@ -22,6 +22,8 @@ export class TelaViva {
   private reloj: THREE.GPUTimer;
   private turno = 0;
   private midiendo = false;
+  private fotogramas = 0;
+  private transcurrido = 0;
   private medidas: Medidas = { fps: 0, tela: null, dibujo: null, particulas: 0 };
 
   constructor(private renderer: THREE.WebGPURenderer) {
@@ -61,7 +63,12 @@ export class TelaViva {
     const fuerza = v.length();
     if (fuerza > 0.01) this.flecha.setDirection(v.clone().divideScalar(fuerza));
     this.flecha.setLength(0.12 + fuerza * 0.11, 0.12, 0.07);
-    if (real > 0) this.medidas.fps += (1 / real - this.medidas.fps) * (this.medidas.fps ? 0.04 : 1);
+    this.fotogramas++;
+    this.transcurrido += real;
+    if (this.transcurrido >= 1) {
+      this.medidas.fps = this.fotogramas / this.transcurrido;
+      this.fotogramas = this.transcurrido = 0;
+    }
   }
 
   /** Mide por turnos la simulación y el dibujo: el cronómetro solo admite un tramo a la vez. */
