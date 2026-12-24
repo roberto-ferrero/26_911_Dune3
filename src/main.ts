@@ -8,6 +8,7 @@ import { crearManiqui, crearTelasProvisionales } from './escena/mujer';
 import { crearMultitud } from './escena/multitud';
 import { crearPlataforma } from './escena/plataforma';
 import { crearPlaza } from './escena/plaza';
+import { TelaViva } from './tela/telaViva';
 import { crearPanel } from './ui/panel';
 
 async function iniciar() {
@@ -29,7 +30,16 @@ async function iniciar() {
   const multitud = crearMultitud(Number(params.get('densidad')) || 1);
   escena.add(crearPlaza(), crearFachada(), crearPlataforma(), crearManiqui(), telas, multitud.grupo);
 
-  // Solo se dibuja cuando algo cambia: la maqueta está quieta.
+  // La simulación escribe en posiciones arbitrarias de la memoria, algo que WebGL 2 no permite.
+  const esWebGPU = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend === true;
+  const tela = esWebGPU ? new TelaViva(renderer) : null;
+  if (tela) {
+    escena.add(tela.grupo);
+    telas.visible = false;
+    if (params.has('prueba')) Object.assign(window, { prueba: { tela, renderer } });
+  }
+
+  // Con la tela en pausa, solo se dibuja cuando algo cambia.
   let sucio = true;
   const pedir = () => { sucio = true; };
   const control = new ControlCamara(renderer.domElement, pedir, () => panel.marcar(null));
@@ -38,7 +48,7 @@ async function iniciar() {
     control,
     luz,
     capas: { telas, multitud: multitud.grupo },
-    esWebGPU: (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend === true,
+    tela,
     personas: multitud.personas,
     pedir,
     recolocar,
@@ -65,19 +75,24 @@ async function iniciar() {
   addEventListener('resize', recolocar);
   recolocar();
 
-  const inicial = ENCUADRES_FIJOS.find((e) => e.id === params.get('encuadre')) ?? ENCUADRES_FIJOS[0];
+  const inicial = ENCUADRES_FIJOS.find((e) => e.id === params.get('encuadre')) ?? ENCUADRES_FIJOS.find((e) => e.id === 'tela')!;
   panel.elegir(inicial, true);
 
   let antes = performance.now();
   renderer.setAnimationLoop((ahora: number) => {
-    const dt = Math.min(0.05, Math.max(0, (ahora - antes) / 1000));
+    const real = Math.max(0, (ahora - antes) / 1000);
+    const dt = Math.min(0.05, real);
     antes = ahora;
     const activo = control.actualizar(dt);
-    if (!activo && !sucio) return;
+    tela?.ponerSol(luz.haciaSol);
+    tela?.avanzar(dt, real);
+    if (!activo && !sucio && (!tela || tela.pausada)) return;
     sucio = false;
     panel.refrescar();
     luz.ajustarSombras(control.camara.position.length());
-    renderer.render(escena, control.camara);
+    const dibujar = () => renderer.render(escena, control.camara);
+    if (tela) tela.medir('dibujo', dibujar);
+    else dibujar();
   });
 }
 

@@ -3,8 +3,8 @@
 Escena web en Three.js y WebGPU: una mujer de blanco con los brazos extendidos
 sobre un balcón brutalista, telas movidas por el viento y una multitud en la plaza.
 
-**Estado:** fase 1, maqueta del escenario para probar encuadres. Las telas están
-quietas; la simulación llega en la fase 2.
+**Estado:** fase 2, prueba de tela. Una tira de gasa simulada en la GPU ondea sujeta
+al antebrazo, dentro de la maqueta de la fase 1. El vestuario completo llega en la fase 3.
 
 ## Uso
 
@@ -15,7 +15,7 @@ npm run build          # web en dist/web
 npm run build:archivo  # un único HTML en dist/archivo, se abre con doble clic
 ```
 
-Sin WebGPU, la maqueta se dibuja con WebGL 2. `?webgl` fuerza ese modo,
+La simulación necesita WebGPU. Sin él, la maqueta se dibuja con WebGL 2 y las telas quietas. `?webgl` fuerza ese modo,
 `?encuadre=trasera` abre en un encuadre concreto y `?densidad=0.3` aligera la multitud.
 
 ## Controles
@@ -24,16 +24,27 @@ Sin WebGPU, la maqueta se dibuja con WebGL 2. `?webgl` fuerza ese modo,
 | --- | --- |
 | Orbitar / desplazar / acercar | Arrastrar / botón derecho / rueda |
 | Volar | W A S D, y Q E para bajar y subir |
-| Encuadres predefinidos | 1 a 8 |
+| Encuadres predefinidos | 1 a 9 |
+| Pausar la tela | Espacio |
 | Ocultar el panel | H |
 
 Los encuadres propios se guardan en el navegador y se pueden exportar a JSON.
 La focal es equivalente a un sensor de 36 mm de ancho y se refiere al marco.
 
+## Cómo se simula la tela
+
+Dinámica basada en posiciones con paso fijo de 1/900 s. Cada paso tiene cuatro partes:
+empuje del viento y gravedad, cuatro rondas de corrección de distancias (cada partícula
+reúne las de sus vecinas), límite de distancia a la sujeción y choque con cápsulas del cuerpo.
+El viento suma una dirección general, una corriente ascendente y turbulencia. El panel
+muestra los fps y los milisegundos de GPU; "Prueba de carga" simula 16 tiras, unas
+37.000 partículas, para estimar el coste del vestuario completo.
+
 ## Estructura
 
 - `src/escena/medidas.ts`: medidas del escenario en metros, y qué es referencia y qué propuesta
 - `src/escena/`: plataforma, fachada, plaza, multitud, mujer, luz y materiales
+- `src/tela/`: simulador, viento, patrones de tela y material de gasa
 - `src/camara/`: cámara libre y encuadres
 - `src/ui/`: panel
 - `referencias-local/`: imágenes para superponer, fuera de git

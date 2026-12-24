@@ -35,6 +35,7 @@ export const ENCUADRES_FIJOS: Encuadre[] = [
   fijo('peregrino', 'Desde la multitud', [24, -88, 175], [0, -12, 0], 30),
   fijo('eje', 'Eje de la plaza', [0, 20, 900], [0, -28, 0], 60),
   fijo('sobre-hombro', 'Sobre el hombro', [0.95, 1.95, -1.9], [-1.2, -0.4, 14], 32),
+  fijo('tela', 'Prueba de tela', [2.4, 0.9, 4.4], [0.75, 1.75, 0], 48),
 ];
 
 const CLAVE = 'dune3.encuadres';

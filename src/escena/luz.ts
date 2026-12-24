@@ -46,5 +46,7 @@ export function crearLuz(escena: THREE.Scene) {
       .add(sol.target.position);
   };
   ajustarSombras(0);
-  return { fijar, ajustarSombras };
+  /** Vector unitario hacia el sol. */
+  const haciaSol = (v: THREE.Vector3) => v.copy(sol.position).sub(sol.target.position).normalize();
+  return { fijar, ajustarSombras, haciaSol };
 }

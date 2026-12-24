@@ -2,12 +2,13 @@ import type * as THREE from 'three/webgpu';
 import type { ControlCamara, Marco } from '../camara/controlCamara';
 import { ENCUADRES_FIJOS, FORMATOS, escribirGuardados, leerGuardados, validar, type Encuadre } from '../camara/encuadres';
 import { SOL_INICIAL, type Sol } from '../escena/luz';
+import type { TelaViva } from '../tela/telaViva';
 
 interface Opciones {
   control: ControlCamara;
   luz: { fijar(s: Sol): void };
   capas: { telas: THREE.Object3D; multitud: THREE.Object3D };
-  esWebGPU: boolean;
+  tela: TelaViva | null;
   personas: number;
   pedir(): void;
   recolocar(): void;
@@ -29,8 +30,8 @@ const PLANTILLA = `
 <div class="marco" aria-hidden="true"><img alt="" hidden><i class="tercios"></i></div>
 <aside class="panel">
   <h1>Maqueta del escenario</h1>
-  <section>
-    <h2>Encuadres</h2>
+  <details open>
+    <summary>Encuadres</summary>
     <ol class="lista fijos"></ol>
     <ol class="lista propios"></ol>
     <div class="guardar">
@@ -43,28 +44,40 @@ const PLANTILLA = `
       <button type="button" data-a="captura">Captura PNG</button>
     </p>
     <p class="estado" role="status"></p>
-  </section>
-  <section>
-    <h2>Cámara</h2>
+  </details>
+  <details open class="tela">
+    <summary>Tela y viento</summary>
+    <div class="mandos"></div>
+    <p class="fila">
+      <button type="button" data-a="pausa" aria-pressed="false">Pausar</button>
+      <button type="button" data-a="reiniciar">Recolocar tela</button>
+      <button type="button" data-a="iniciales">Valores iniciales</button>
+    </p>
+    <label class="si"><input type="checkbox" data-c="flecha" checked> Flecha del viento</label>
+    <label class="si"><input type="checkbox" data-c="carga"> Prueba de carga: 16 tiras</label>
+    <p class="medidas" aria-live="off"></p>
+  </details>
+  <details open>
+    <summary>Cámara</summary>
     <label>Focal <output data-o="focal"></output><input type="range" data-r="focal" min="2.64" max="5.7" step="0.005"></label>
     <label>Giro <output data-o="giro"></output><input type="range" data-r="giro" min="-15" max="15" step="0.25"></label>
     <div class="formatos" role="group" aria-label="Formato"></div>
     <label class="si"><input type="checkbox" data-c="tercios"> Guía de tercios</label>
-  </section>
-  <section>
-    <h2>Referencia</h2>
+  </details>
+  <details>
+    <summary>Referencia</summary>
     <label>Opacidad <output data-o="opacidad"></output><input type="range" data-r="opacidad" min="0" max="1" step="0.01" value="0"></label>
     <p class="fila"><button type="button" data-a="imagen">Cargar imagen</button></p>
-  </section>
-  <section>
-    <h2>Escena</h2>
+  </details>
+  <details>
+    <summary>Escena</summary>
     <label>Dirección del sol <output data-o="azimut"></output><input type="range" data-r="azimut" min="-180" max="180" step="1"></label>
     <label>Altura del sol <output data-o="elevacion"></output><input type="range" data-r="elevacion" min="5" max="88" step="1"></label>
-    <label class="si"><input type="checkbox" data-c="telas" checked> Telas provisionales</label>
+    <label class="si"><input type="checkbox" data-c="telas"> Telas provisionales</label>
     <label class="si"><input type="checkbox" data-c="multitud" checked> Multitud</label>
-  </section>
+  </details>
   <footer>
-    <p>Arrastrar: orbitar. Botón derecho: desplazar. Rueda: acercar. W A S D, Q E: volar. 1 a 8: encuadres. H: ocultar panel.</p>
+    <p>Arrastrar: orbitar. Botón derecho: desplazar. Rueda: acercar. W A S D, Q E: volar. 1 a 9: encuadres. Espacio: pausar la tela. H: ocultar panel.</p>
     <p class="datos"></p>
   </footer>
 </aside>`;
@@ -91,7 +104,7 @@ export function crearPanel(o: Opciones) {
   const sol = { ...SOL_INICIAL };
 
   $('.datos').textContent =
-    `${o.esWebGPU ? 'WebGPU' : 'WebGL 2 (este navegador no ofrece WebGPU)'}, ${o.personas.toLocaleString('es-ES')} personas`;
+    `${o.tela ? 'WebGPU' : 'WebGL 2 (este navegador no ofrece WebGPU)'}, ${o.personas.toLocaleString('es-ES')} personas`;
 
   // --- Encuadres ---
   function pintarListas() {
@@ -248,6 +261,75 @@ export function crearPanel(o: Opciones) {
     o.pedir();
   });
 
+  // --- Tela y viento ---
+  const { tela } = o;
+  type Mando = [texto: string, clave: string, min: number, max: number, paso: number, unidad: string];
+  const coma = (n: number, d: number) => n.toFixed(d).replace('.', ',');
+  const pintarMandos: (() => void)[] = [];
+  function crearMandos<T extends object>(datos: T, mandos: Mando[]) {
+    for (const [texto, clave, min, max, paso, unidad] of mandos) {
+      const k = clave as keyof T;
+      const etiqueta = document.createElement('label');
+      const valor = document.createElement('output');
+      const r = document.createElement('input');
+      Object.assign(r, { type: 'range', min: String(min), max: String(max), step: String(paso) });
+      etiqueta.append(texto, valor, r);
+      const pintar = () => {
+        const n = datos[k] as number;
+        r.value = String(n);
+        valor.textContent = `${coma(n, paso < 0.1 ? 2 : paso < 1 ? 1 : 0)}${unidad}`;
+      };
+      r.addEventListener('input', () => {
+        datos[k] = Number(r.value) as T[keyof T];
+        pintar();
+        tela!.guardarAjustes();
+        o.pedir();
+      });
+      pintar();
+      pintarMandos.push(pintar);
+      $('.mandos').append(etiqueta);
+    }
+  }
+  if (tela) {
+    crearMandos(tela.viento.ajustes, [
+      ['Dirección del viento', 'direccion', -180, 180, 1, '°'],
+      ['Inclinación', 'inclinacion', -60, 90, 1, '°'],
+      ['Fuerza', 'fuerza', 0, 14, 0.1, ' m/s'],
+      ['Corriente ascendente', 'ascendente', 0, 10, 0.1, ' m/s'],
+      ['Turbulencia', 'turbulencia', 0, 1.2, 0.01, ''],
+      ['Ráfagas', 'rafagas', 0, 1, 0.01, ''],
+    ]);
+    crearMandos(tela.ajustesTela, [
+      ['Peso de la tela', 'peso', 15, 200, 1, ' g/m²'],
+      ['Rigidez', 'rigidez', 0, 1, 0.01, ''],
+      ['Velocidad del tiempo', 'velocidad', 0.1, 1, 0.05, '×'],
+    ]);
+    setInterval(() => {
+      const m = tela.leerMedidas();
+      const ms = (n: number | null) => (n === null ? 'sin dato' : `${coma(n, 2)} ms`);
+      $('.medidas').textContent = tela.pausada
+        ? 'Tela en pausa.'
+        : `${Math.round(m.fps)} fps, ${m.particulas.toLocaleString('es-ES')} partículas. GPU: tela ${ms(m.tela)}, dibujo ${ms(m.dibujo)}.`;
+    }, 500);
+  } else {
+    const aviso = document.createElement('p');
+    aviso.textContent = 'La simulación de tela necesita WebGPU. Ábrela en una versión reciente de Chrome o Edge.';
+    $('.tela').replaceChildren($('.tela summary'), aviso);
+    $<HTMLInputElement>('[data-c="telas"]').checked = true;
+  }
+  function pausar() {
+    if (!tela) return;
+    tela.pausada = !tela.pausada;
+    const b = $('[data-a="pausa"]');
+    b.setAttribute('aria-pressed', String(tela.pausada));
+    b.textContent = tela.pausada ? 'Reanudar' : 'Pausar';
+  }
+  Object.assign(acciones, {
+    pausa: pausar,
+    reiniciar: () => tela?.sim.reiniciar(),
+    iniciales: () => { tela?.restablecer(); pintarMandos.forEach((f) => f()); },
+  });
+
   // --- Referencia y escena ---
   function opacidad() {
     const v = Number(rango('opacidad').value);
@@ -274,6 +356,8 @@ export function crearPanel(o: Opciones) {
     const c = ev.target as HTMLInputElement;
     if (c.dataset.c === 'tercios') marco.classList.toggle('con-tercios', c.checked);
     if (c.dataset.c === 'telas') o.capas.telas.visible = c.checked;
+    if (c.dataset.c === 'flecha') tela?.verFlecha(c.checked);
+    if (c.dataset.c === 'carga') tela?.montar(c.checked);
     if (c.dataset.c === 'multitud') o.capas.multitud.visible = c.checked;
     o.pedir();
   });
@@ -285,6 +369,11 @@ export function crearPanel(o: Opciones) {
       oculto = !oculto;
       raiz.classList.toggle('sin-panel', oculto);
       o.recolocar();
+    }
+    if (e.key === ' ' && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLInputElement)) {
+      e.preventDefault();
+      pausar();
+      return;
     }
     const n = Number(e.key);
     if (n >= 1 && n <= ENCUADRES_FIJOS.length) elegir(ENCUADRES_FIJOS[n - 1]);
