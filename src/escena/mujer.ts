@@ -12,16 +12,19 @@ function miembro(a: THREE.Vector3, b: THREE.Vector3, r: number, m: THREE.Materia
   return malla;
 }
 
+/** Radio del vestido a cada altura. También lo usa el choque de la tela. */
+export const PERFIL_VESTIDO: [number, number][] = [
+  [0.001, 1.47], [0.06, 1.46], [0.17, 1.41], [0.175, 1.3], [0.15, 1.18], [0.125, 1.06],
+  [0.165, 0.94], [0.21, 0.8], [0.26, 0.5], [0.32, 0.2], [0.41, 0.01],
+];
+
 /** Maniquí de 1,72 m con los brazos extendidos. */
 export function crearManiqui() {
   const g = new THREE.Group();
   g.name = 'maniqui';
 
   // Torso y falda por revolución, con pliegues
-  const perfil = [
-    [0.001, 1.47], [0.06, 1.46], [0.17, 1.41], [0.175, 1.3], [0.15, 1.18], [0.125, 1.06],
-    [0.165, 0.94], [0.21, 0.8], [0.26, 0.5], [0.32, 0.2], [0.41, 0.01],
-  ].map(([r, y]) => new THREE.Vector2(r, y));
+  const perfil = PERFIL_VESTIDO.map(([r, y]) => new THREE.Vector2(r, y));
   const curva = new THREE.SplineCurve(perfil).getPoints(60);
   const geo = new THREE.LatheGeometry(curva.reverse(), 96);
   const pos = geo.attributes.position;

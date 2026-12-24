@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import {
   Fn, If, abs, cross, dot, float, instanceIndex, instancedArray, int, length, max, min, sqrt, uniform, vec3, vec4,
 } from 'three/tsl';
+import { chocar } from './cuerpo';
 import type { Parche } from './parches';
 import type { Viento } from './viento';
 
@@ -19,20 +20,6 @@ export interface AjustesTela {
 }
 
 export const TELA_INICIAL: AjustesTela = { peso: 35, rigidez: 0.45, velocidad: 0.6 };
-
-/** Cápsulas aproximadas del maniquí: extremo a, extremo b, radio. */
-const CUERPO: [number[], number[], number][] = [
-  [[0.17, 1.4, 0], [0.46, 1.38, 0.05], 0.05],
-  [[0.46, 1.38, 0.05], [0.7, 1.41, 0.13], 0.042],
-  [[0.7, 1.41, 0.13], [0.84, 1.455, 0.175], 0.032],
-  [[-0.17, 1.4, 0], [-0.46, 1.4, 0.03], 0.05],
-  [[-0.46, 1.4, 0.03], [-0.69, 1.47, 0.09], 0.042],
-  [[-0.69, 1.47, 0.09], [-0.82, 1.55, 0.125], 0.032],
-  [[0, 1.56, 0], [0, 1.64, 0.01], 0.125],
-  [[0, 1.02, 0], [0, 1.36, 0], 0.15],
-  [[0, 0.75, 0], [0, 1.0, 0], 0.2],
-  [[0, 0.3, 0], [0, 0.75, 0], 0.28],
-];
 
 /**
  * Vecinos de cada partícula en la rejilla: [Δi, Δj, peso, solo si se estira].
@@ -64,11 +51,11 @@ export class SimuladorTela {
   private pendiente = 0;
   private reiniciarAntes = true;
 
-  constructor(parches: Parche[], viento: Viento, private ajustes: AjustesTela) {
+  constructor(readonly parches: Parche[], viento: Viento, private ajustes: AjustesTela) {
     this.total = parches.reduce((n, p) => n + p.nu * p.nv, 0);
     const n = this.total;
     const pos0 = new Float32Array(n * 4); // xyz, masa inversa
-    const reposo = new Float32Array(n * 4); // u, v en metros de tela; distancia máxima a la sujeción; –
+    const reposo = new Float32Array(n * 4); // u, v en metros de tela; distancia máxima a la sujeción; peso relativo
     const info = new Uint32Array(n * 4); // i, j, nu << 16 | nv, primer índice del parche
     const uv = new Float32Array(n * 2);
     const indices: number[] = [];
@@ -78,9 +65,9 @@ export class SimuladorTela {
         for (let j = 0; j < p.nv; j++) {
           const k = base + i * p.nv + j;
           const q = p.posicion(i, j);
-          pos0.set([q.x, q.y, q.z, i === 0 ? 0 : 1], k * 4);
+          pos0.set([q.x, q.y, q.z, i === 0 || (p.dosExtremos && i === p.nu - 1) ? 0 : 1], k * 4);
           const u = (i / (p.nu - 1)) * p.largo;
-          reposo.set([u, (j / (p.nv - 1)) * p.ancho, u, 0], k * 4);
+          reposo.set([u, (j / (p.nv - 1)) * p.ancho, u, p.peso], k * 4);
           info.set([i, j, (p.nu << 16) | p.nv, base], k * 4);
           uv.set([i / (p.nu - 1), j / (p.nv - 1)], k * 2);
           if (i < p.nu - 1 && j < p.nv - 1) indices.push(k, k + 1, k + p.nv, k + 1, k + p.nv + 1, k + p.nv);
@@ -119,7 +106,7 @@ export class SimuladorTela {
         const nrm = normalDe(bA, bInfo.element(instanceIndex), instanceIndex);
         const w = bViento.element(instanceIndex).xyz.sub(vel).toVar();
         // Arrastre cuadrático, resuelto de forma implícita para que nunca se desboque
-        const k = float(0.5 * 1.2 * 1.25).div(this.uDensidad);
+        const k = float(0.5 * 1.2 * 1.25).div(this.uDensidad.mul(bReposo.element(instanceIndex).w));
         const wn = dot(w, nrm).toVar();
         // y con un tope suave: por encima, la tela real también cede y se pliega.
         const empuje = k.mul(wn).mul(wn);
@@ -182,18 +169,7 @@ export class SimuladorTela {
         x.assign(ancla.add(d.mul(min(1, bReposo.element(instanceIndex).z.mul(1.01).div(l)))));
 
         const roce = float(0).toVar();
-        for (const [p0, p1, radio] of CUERPO) {
-          const e0 = vec3(p0[0], p0[1], p0[2]);
-          const eje = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
-          const e = vec3(eje[0], eje[1], eje[2]);
-          const t = dot(x.sub(e0), e).div(eje[0] ** 2 + eje[1] ** 2 + eje[2] ** 2).clamp(0, 1);
-          const h = x.sub(e0.add(e.mul(t))).toVar();
-          const dist = max(length(h), 1e-5).toVar();
-          If(dist.lessThan(radio), () => {
-            x.addAssign(h.div(dist).mul(float(radio).sub(dist)));
-            roce.assign(0.35);
-          });
-        }
+        chocar(x, roce);
         const vel = x.sub(a.xyz).div(PASO).mul(float(1).sub(roce)).mul(1 - 0.25 * PASO).toVar();
         const rapidez = length(vel);
         vel.mulAssign(min(1, float(25).div(max(rapidez, 1e-4))));

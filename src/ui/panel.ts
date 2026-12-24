@@ -54,7 +54,7 @@ const PLANTILLA = `
       <button type="button" data-a="iniciales">Valores iniciales</button>
     </p>
     <label class="si"><input type="checkbox" data-c="flecha" checked> Flecha del viento</label>
-    <label class="si"><input type="checkbox" data-c="carga"> Prueba de carga: 16 tiras</label>
+    <label class="si"><input type="checkbox" data-c="una"> Solo una tira</label>
     <p class="medidas" aria-live="off"></p>
   </details>
   <details open>
@@ -296,6 +296,7 @@ export function crearPanel(o: Opciones) {
       ['Inclinación', 'inclinacion', -60, 90, 1, '°'],
       ['Fuerza', 'fuerza', 0, 14, 0.1, ' m/s'],
       ['Corriente ascendente', 'ascendente', 0, 10, 0.1, ' m/s'],
+      ['Apertura', 'apertura', 0, 2, 0.05, ''],
       ['Turbulencia', 'turbulencia', 0, 1.2, 0.01, ''],
       ['Ráfagas', 'rafagas', 0, 1, 0.01, ''],
     ]);
@@ -357,7 +358,7 @@ export function crearPanel(o: Opciones) {
     if (c.dataset.c === 'tercios') marco.classList.toggle('con-tercios', c.checked);
     if (c.dataset.c === 'telas') o.capas.telas.visible = c.checked;
     if (c.dataset.c === 'flecha') tela?.verFlecha(c.checked);
-    if (c.dataset.c === 'carga') tela?.montar(c.checked);
+    if (c.dataset.c === 'una') tela?.montar(!c.checked);
     if (c.dataset.c === 'multitud') o.capas.multitud.visible = c.checked;
     o.pedir();
   });

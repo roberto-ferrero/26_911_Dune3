@@ -1,10 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { crearGasa } from './gasa';
-import { pruebaDeCarga, unaTira } from './parches';
+import { unaTira, vestuario } from './parches';
 import { SimuladorTela, TELA_INICIAL, type AjustesTela } from './simulador';
 import { VIENTO_INICIAL, Viento, type AjustesViento } from './viento';
 
-const CLAVE = 'dune3.tela';
+const CLAVE = 'dune3.tela.2';
 
 export interface Medidas { fps: number; tela: number | null; dibujo: number | null; particulas: number }
 
@@ -31,17 +31,17 @@ export class TelaViva {
     this.grupo.name = 'tela-viva';
     this.grupo.add(this.flecha);
     this.cargarAjustes();
-    this.montar(false);
+    this.montar(true);
   }
 
-  /** Cambia entre la tira de prueba y la carga completa. */
-  montar(carga: boolean) {
+  /** Cambia entre el vestuario completo y una sola tira. */
+  montar(completo: boolean) {
     if (this.malla) {
       this.grupo.remove(this.malla);
       (this.malla.material as THREE.Material).dispose();
       this.sim.liberar();
     }
-    this.sim = new SimuladorTela(carga ? pruebaDeCarga() : unaTira(), this.viento, this.ajustesTela);
+    this.sim = new SimuladorTela(completo ? vestuario() : unaTira(), this.viento, this.ajustesTela);
     const { material, haciaSol } = crearGasa(this.sim);
     haciaSol.value = this.haciaSol;
     this.malla = new THREE.Mesh(this.sim.geometria, material);

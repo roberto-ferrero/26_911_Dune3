@@ -3,8 +3,8 @@
 Escena web en Three.js y WebGPU: una mujer de blanco con los brazos extendidos
 sobre un balcón brutalista, telas movidas por el viento y una multitud en la plaza.
 
-**Estado:** fase 2, prueba de tela. Una tira de gasa simulada en la GPU ondea sujeta
-al antebrazo, dentro de la maqueta de la fase 1. El vestuario completo llega en la fase 3.
+**Estado:** fase 3, vestuario. Dieciséis paños de gasa (haces de los antebrazos, bandas,
+mantos, capa, velo y sobrefalda) se simulan en la GPU y chocan con el cuerpo y la plataforma.
 
 ## Uso
 
@@ -35,10 +35,10 @@ La focal es equivalente a un sensor de 36 mm de ancho y se refiere al marco.
 
 Dinámica basada en posiciones con paso fijo de 1/900 s. Cada paso tiene cuatro partes:
 empuje del viento y gravedad, cuatro rondas de corrección de distancias (cada partícula
-reúne las de sus vecinas), límite de distancia a la sujeción y choque con cápsulas del cuerpo.
+reúne las de sus vecinas), límite de distancia a la sujeción y choque con el cuerpo y la plataforma. La tela no choca consigo misma.
 El viento suma una dirección general, una corriente ascendente y turbulencia. El panel
-muestra los fps y los milisegundos de GPU; "Prueba de carga" simula 16 tiras, unas
-37.000 partículas, para estimar el coste del vestuario completo.
+muestra los fps y los milisegundos de GPU; "Solo una tira" vuelve a la prueba de la fase 2.
+Los patrones están en `src/tela/parches.ts`: costura, dirección de salida, medidas y peso de cada paño.
 
 ## Estructura
 

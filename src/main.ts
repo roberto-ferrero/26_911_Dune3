@@ -75,7 +75,7 @@ async function iniciar() {
   addEventListener('resize', recolocar);
   recolocar();
 
-  const inicial = ENCUADRES_FIJOS.find((e) => e.id === params.get('encuadre')) ?? ENCUADRES_FIJOS.find((e) => e.id === 'tela')!;
+  const inicial = ENCUADRES_FIJOS.find((e) => e.id === params.get('encuadre')) ?? ENCUADRES_FIJOS.find((e) => e.id === 'vestuario')!;
   panel.elegir(inicial, true);
 
   let antes = performance.now();
