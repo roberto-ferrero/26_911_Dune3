@@ -8,7 +8,9 @@ import { crearManiqui, crearTelasProvisionales } from './escena/mujer';
 import { crearMultitud } from './escena/multitud';
 import { crearPlataforma } from './escena/plataforma';
 import { crearPlaza } from './escena/plaza';
+import { Raton } from './tela/raton';
 import { TelaViva } from './tela/telaViva';
+import { Flechas } from './ui/flechas';
 import { crearPanel } from './ui/panel';
 
 async function iniciar() {
@@ -36,25 +38,35 @@ async function iniciar() {
   if (tela) {
     escena.add(tela.grupo);
     telas.visible = false;
-    if (params.has('prueba')) Object.assign(window, { prueba: { tela, renderer } });
   }
 
   // Con la tela en pausa, solo se dibuja cuando algo cambia.
   let sucio = true;
   const pedir = () => { sucio = true; };
   const control = new ControlCamara(renderer.domElement, pedir, () => panel.marcar(null));
+  const raton = tela && new Raton(renderer.domElement, control.camara, tela.viento);
+  const flechas = tela && new Flechas(renderer.domElement, control.camara, control.orbita, tela.viento, () => panel.vientoEditado());
+  if (flechas) {
+    escena.add(flechas.grupo);
+    control.orbita.touches.ONE = null; // un dedo sopla; dos mueven la cámara
+    control.orbita.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
+  }
+  if (params.has('prueba')) Object.assign(window, { prueba: { tela, renderer, raton, control } });
 
   const panel = crearPanel({
     control,
     luz,
     capas: { telas, multitud: multitud.grupo },
-    tela,
+    tela: tela && flechas && { viva: tela, flechas },
     personas: multitud.personas,
     pedir,
     recolocar,
     capturar() {
       control.actualizar(0);
+      const conFlechas = flechas?.grupo.visible;
+      if (flechas) flechas.grupo.visible = false; // la captura sale limpia
       renderer.render(escena, control.camara);
+      if (flechas) flechas.grupo.visible = conFlechas!;
       const { x, y, ancho, alto } = control.marco;
       const k = renderer.getPixelRatio();
       const c = document.createElement('canvas');
@@ -85,10 +97,15 @@ async function iniciar() {
     antes = ahora;
     const activo = control.actualizar(dt);
     tela?.ponerSol(luz.haciaSol);
+    raton?.avanzar(dt);
     tela?.avanzar(dt, real);
     if (!activo && !sucio && (!tela || tela.pausada)) return;
     sucio = false;
     panel.refrescar();
+    if (flechas) {
+      flechas.grupo.visible = flechas.ver && !panel.oculto;
+      flechas.actualizar();
+    }
     luz.ajustarSombras(control.camara.position.length());
     const dibujar = () => renderer.render(escena, control.camara);
     if (tela) tela.medir('dibujo', dibujar);

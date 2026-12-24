@@ -50,9 +50,15 @@ input:disabled { opacity: .4; }
 .fila, .formatos { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
 .formatos button { flex: 1; padding: 4px 2px; }
 .formatos [aria-pressed='true'] { border-color: var(--acento); color: #ffd99f; }
+[hidden] { display: none !important; }
+.nota { margin: 0 0 8px; color: var(--tenue); font-size: 12px; }
+.fijos-viento { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.fijos-viento button { flex: 1 1 auto; padding: 4px 8px; }
+.mandos { margin-top: 10px; }
+button:disabled { opacity: .4; cursor: default; }
 .estado { margin: 8px 0 0; color: var(--tenue); }
 .medidas { margin: 10px 0 0; color: var(--tenue); font-variant-numeric: tabular-nums; }
-.formatos [aria-pressed='true'], .fila [aria-pressed='true'] { border-color: var(--acento); color: #ffd99f; }
+.formatos [aria-pressed='true'], .fijos-viento [aria-pressed='true'], .fila [aria-pressed='true'] { border-color: var(--acento); color: #ffd99f; }
 .estado:empty { display: none; }
 
 label { display: grid; grid-template-columns: 1fr auto; margin-bottom: 8px; }

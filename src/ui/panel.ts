@@ -3,22 +3,19 @@ import type { ControlCamara, Marco } from '../camara/controlCamara';
 import { ENCUADRES_FIJOS, FORMATOS, escribirGuardados, leerGuardados, validar, type Encuadre } from '../camara/encuadres';
 import { SOL_INICIAL, type Sol } from '../escena/luz';
 import type { TelaViva } from '../tela/telaViva';
+import { descargar, descargarJson, pedirArchivo } from './archivos';
+import type { Flechas } from './flechas';
+import { PLANTILLA_VIENTO, crearPanelViento } from './panelViento';
 
 interface Opciones {
   control: ControlCamara;
   luz: { fijar(s: Sol): void };
   capas: { telas: THREE.Object3D; multitud: THREE.Object3D };
-  tela: TelaViva | null;
+  tela: { viva: TelaViva; flechas: Flechas } | null;
   personas: number;
   pedir(): void;
   recolocar(): void;
   capturar(): HTMLCanvasElement;
-}
-
-declare global {
-  interface Window {
-    claude?: { use(n: 'downloads'): Promise<{ save(f: { filename: string; data: Blob }): Promise<unknown> } | null> };
-  }
 }
 
 // Imágenes locales opcionales; la carpeta no se sube al repositorio.
@@ -45,18 +42,7 @@ const PLANTILLA = `
     </p>
     <p class="estado" role="status"></p>
   </details>
-  <details open class="tela">
-    <summary>Tela y viento</summary>
-    <div class="mandos"></div>
-    <p class="fila">
-      <button type="button" data-a="pausa" aria-pressed="false">Pausar</button>
-      <button type="button" data-a="reiniciar">Recolocar tela</button>
-      <button type="button" data-a="iniciales">Valores iniciales</button>
-    </p>
-    <label class="si"><input type="checkbox" data-c="flecha" checked> Flecha del viento</label>
-    <label class="si"><input type="checkbox" data-c="una"> Solo una tira</label>
-    <p class="medidas" aria-live="off"></p>
-  </details>
+  ${PLANTILLA_VIENTO}
   <details open>
     <summary>Cámara</summary>
     <label>Focal <output data-o="focal"></output><input type="range" data-r="focal" min="2.64" max="5.7" step="0.005"></label>
@@ -178,39 +164,11 @@ export function crearPanel(o: Opciones) {
     persistir(`«${e.nombre}» guardado en este navegador.`);
   }
 
-  async function descargar(data: Blob, filename: string) {
-    try {
-      if (window.claude) {
-        // Publicada como artefacto, la página no puede iniciar descargas por su cuenta.
-        const descargas = await window.claude.use('downloads');
-        if (!descargas) { estado.textContent = 'Esta vista no permite descargar archivos.'; return; }
-        await descargas.save({ filename, data });
-        return;
-      }
-      const url = URL.createObjectURL(data);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
-    } catch {
-      estado.textContent = 'No se ha guardado el archivo.';
-    }
-  }
-
-  function pedirArchivo(tipo: string, leer: (f: File) => void) {
-    const i = document.createElement('input');
-    i.type = 'file';
-    i.accept = tipo;
-    i.addEventListener('change', () => { if (i.files?.[0]) leer(i.files[0]); });
-    i.click();
-  }
-
   const acciones: Record<string, () => void> = {
     guardar,
     exportar() {
       if (!propios.length) { estado.textContent = 'Todavía no hay encuadres guardados.'; return; }
-      void descargar(new Blob([JSON.stringify(propios, null, 2)], { type: 'application/json' }), 'encuadres.json');
+      void descargarJson(propios, 'encuadres.json', estado);
     },
     importar() {
       pedirArchivo('application/json', async (f) => {
@@ -222,7 +180,7 @@ export function crearPanel(o: Opciones) {
       });
     },
     captura() {
-      o.capturar().toBlob((b) => { if (b) void descargar(b, 'encuadre.png'); }, 'image/png');
+      o.capturar().toBlob((b) => { if (b) void descargar(b, 'encuadre.png', estado); }, 'image/png');
     },
     imagen() {
       pedirArchivo('image/*', (f) => {
@@ -262,74 +220,15 @@ export function crearPanel(o: Opciones) {
   });
 
   // --- Tela y viento ---
-  const { tela } = o;
-  type Mando = [texto: string, clave: string, min: number, max: number, paso: number, unidad: string];
-  const coma = (n: number, d: number) => n.toFixed(d).replace('.', ',');
-  const pintarMandos: (() => void)[] = [];
-  function crearMandos<T extends object>(datos: T, mandos: Mando[]) {
-    for (const [texto, clave, min, max, paso, unidad] of mandos) {
-      const k = clave as keyof T;
-      const etiqueta = document.createElement('label');
-      const valor = document.createElement('output');
-      const r = document.createElement('input');
-      Object.assign(r, { type: 'range', min: String(min), max: String(max), step: String(paso) });
-      etiqueta.append(texto, valor, r);
-      const pintar = () => {
-        const n = datos[k] as number;
-        r.value = String(n);
-        valor.textContent = `${coma(n, paso < 0.1 ? 2 : paso < 1 ? 1 : 0)}${unidad}`;
-      };
-      r.addEventListener('input', () => {
-        datos[k] = Number(r.value) as T[keyof T];
-        pintar();
-        tela!.guardarAjustes();
-        o.pedir();
-      });
-      pintar();
-      pintarMandos.push(pintar);
-      $('.mandos').append(etiqueta);
-    }
-  }
-  if (tela) {
-    crearMandos(tela.viento.ajustes, [
-      ['Dirección del viento', 'direccion', -180, 180, 1, '°'],
-      ['Inclinación', 'inclinacion', -60, 90, 1, '°'],
-      ['Fuerza', 'fuerza', 0, 14, 0.1, ' m/s'],
-      ['Corriente ascendente', 'ascendente', 0, 10, 0.1, ' m/s'],
-      ['Apertura', 'apertura', 0, 2, 0.05, ''],
-      ['Turbulencia', 'turbulencia', 0, 1.2, 0.01, ''],
-      ['Ráfagas', 'rafagas', 0, 1, 0.01, ''],
-    ]);
-    crearMandos(tela.ajustesTela, [
-      ['Peso de la tela', 'peso', 15, 200, 1, ' g/m²'],
-      ['Rigidez', 'rigidez', 0, 1, 0.01, ''],
-      ['Velocidad del tiempo', 'velocidad', 0.1, 1, 0.05, '×'],
-    ]);
-    setInterval(() => {
-      const m = tela.leerMedidas();
-      const ms = (n: number | null) => (n === null ? 'sin dato' : `${coma(n, 2)} ms`);
-      $('.medidas').textContent = tela.pausada
-        ? 'Tela en pausa.'
-        : `${Math.round(m.fps)} fps, ${m.particulas.toLocaleString('es-ES')} partículas. GPU: tela ${ms(m.tela)}, dibujo ${ms(m.dibujo)}.`;
-    }, 500);
-  } else {
+  const viento = o.tela && crearPanelViento(raiz, o.tela.viva, o.tela.flechas, o.pedir);
+  if (!viento) {
     const aviso = document.createElement('p');
     aviso.textContent = 'La simulación de tela necesita WebGPU. Ábrela en una versión reciente de Chrome o Edge.';
-    $('.tela').replaceChildren($('.tela summary'), aviso);
+    const [primera, ...resto] = raiz.querySelectorAll('.viento');
+    primera.replaceChildren(primera.querySelector('summary')!, aviso);
+    resto.forEach((s) => s.remove());
     $<HTMLInputElement>('[data-c="telas"]').checked = true;
   }
-  function pausar() {
-    if (!tela) return;
-    tela.pausada = !tela.pausada;
-    const b = $('[data-a="pausa"]');
-    b.setAttribute('aria-pressed', String(tela.pausada));
-    b.textContent = tela.pausada ? 'Reanudar' : 'Pausar';
-  }
-  Object.assign(acciones, {
-    pausa: pausar,
-    reiniciar: () => tela?.sim.reiniciar(),
-    iniciales: () => { tela?.restablecer(); pintarMandos.forEach((f) => f()); },
-  });
 
   // --- Referencia y escena ---
   function opacidad() {
@@ -357,8 +256,6 @@ export function crearPanel(o: Opciones) {
     const c = ev.target as HTMLInputElement;
     if (c.dataset.c === 'tercios') marco.classList.toggle('con-tercios', c.checked);
     if (c.dataset.c === 'telas') o.capas.telas.visible = c.checked;
-    if (c.dataset.c === 'flecha') tela?.verFlecha(c.checked);
-    if (c.dataset.c === 'una') tela?.montar(!c.checked);
     if (c.dataset.c === 'multitud') o.capas.multitud.visible = c.checked;
     o.pedir();
   });
@@ -373,7 +270,7 @@ export function crearPanel(o: Opciones) {
     }
     if (e.key === ' ' && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLInputElement)) {
       e.preventDefault();
-      pausar();
+      viento?.pausar();
       return;
     }
     const n = Number(e.key);
@@ -387,6 +284,8 @@ export function crearPanel(o: Opciones) {
 
   return {
     elegir,
+    vientoEditado: () => viento?.editado(),
+    get oculto() { return oculto; },
     marcar,
     /** En pantallas estrechas el panel ocupa la mitad inferior y la vista, la superior. */
     altoVista: () => (innerWidth < 720 && !oculto ? Math.floor(innerHeight / 2) : innerHeight),

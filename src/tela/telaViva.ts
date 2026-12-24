@@ -1,14 +1,13 @@
 import * as THREE from 'three/webgpu';
+import { escribirActual, leerActual, type Ajuste } from './ajustes';
 import { crearGasa } from './gasa';
 import { unaTira, vestuario } from './parches';
 import { SimuladorTela, TELA_INICIAL, type AjustesTela } from './simulador';
-import { VIENTO_INICIAL, Viento, type AjustesViento } from './viento';
-
-const CLAVE = 'dune3.tela.2';
+import { Viento } from './viento';
 
 export interface Medidas { fps: number; tela: number | null; dibujo: number | null; particulas: number }
 
-/** Une simulación, malla y flecha del viento, y mide lo que cuestan. */
+/** Une simulación, malla y ajustes, y mide lo que cuestan. */
 export class TelaViva {
   readonly grupo = new THREE.Group();
   readonly viento = new Viento();
@@ -18,7 +17,6 @@ export class TelaViva {
 
   private malla!: THREE.Mesh;
   private haciaSol = new THREE.Vector3(0, 1, 0);
-  private flecha = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(1.5, 2.5, 0.2), 0.5, 0xffb347, 0.14, 0.08);
   private reloj: THREE.GPUTimer;
   private turno = 0;
   private midiendo = false;
@@ -29,8 +27,7 @@ export class TelaViva {
   constructor(private renderer: THREE.WebGPURenderer) {
     this.reloj = new THREE.GPUTimer(renderer);
     this.grupo.name = 'tela-viva';
-    this.grupo.add(this.flecha);
-    this.cargarAjustes();
+    this.aplicar(leerActual(), false);
     this.montar(true);
   }
 
@@ -51,18 +48,12 @@ export class TelaViva {
     this.medidas.particulas = this.sim.total;
   }
 
-  verFlecha(si: boolean) { this.flecha.visible = si; }
-
   ponerSol(leer: (v: THREE.Vector3) => void) { leer(this.haciaSol); }
 
   /** `real` es el tiempo sin recortar desde el fotograma anterior, para contar fps. */
   avanzar(dt: number, real = dt) {
     if (this.pausada) return;
     this.medir('tela', () => this.sim.avanzar(this.renderer, this.viento, dt));
-    const v = this.viento.general;
-    const fuerza = v.length();
-    if (fuerza > 0.01) this.flecha.setDirection(v.clone().divideScalar(fuerza));
-    this.flecha.setLength(0.12 + fuerza * 0.11, 0.12, 0.07);
     this.fotogramas++;
     this.transcurrido += real;
     if (this.transcurrido >= 1) {
@@ -87,29 +78,17 @@ export class TelaViva {
 
   leerMedidas(): Readonly<Medidas> { return this.medidas; }
 
-  guardarAjustes() {
-    try {
-      localStorage.setItem(CLAVE, JSON.stringify({ viento: this.viento.ajustes, tela: this.ajustesTela }));
-    } catch { /* sin almacenamiento, los ajustes duran lo que la página */ }
+  leerAjustes(nombre: string): Ajuste {
+    return structuredClone({ nombre, viento: this.viento.ajustes, focos: this.viento.focos, raton: this.viento.raton, tela: this.ajustesTela });
   }
 
-  restablecer() {
-    Object.assign(this.viento.ajustes, VIENTO_INICIAL);
-    Object.assign(this.ajustesTela, TELA_INICIAL);
-    this.guardarAjustes();
+  aplicar(a: Ajuste, guardar = true) {
+    Object.assign(this.viento.ajustes, a.viento);
+    Object.assign(this.viento.raton, a.raton);
+    Object.assign(this.ajustesTela, a.tela);
+    this.viento.focos.splice(0, Infinity, ...structuredClone(a.focos));
+    if (guardar) this.guardarAjustes();
   }
 
-  private cargarAjustes() {
-    try {
-      const d = JSON.parse(localStorage.getItem(CLAVE) ?? '{}');
-      const copiar = <T extends object>(a: T, de: unknown) => {
-        for (const k of Object.keys(a) as (keyof T)[]) {
-          const x = (de as T | undefined)?.[k];
-          if (typeof x === 'number' && Number.isFinite(x)) a[k] = x;
-        }
-      };
-      copiar<AjustesViento>(this.viento.ajustes, d.viento);
-      copiar<AjustesTela>(this.ajustesTela, d.tela);
-    } catch { /* ajustes ilegibles: se usan los iniciales */ }
-  }
+  guardarAjustes() { escribirActual(this.leerAjustes('Actual')); }
 }
