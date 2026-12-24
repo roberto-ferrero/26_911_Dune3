@@ -45,6 +45,7 @@ button:hover { border-color: var(--tenue); }
 .guardar { display: flex; gap: 6px; margin-top: 10px; }
 .guardar input { flex: 1; min-width: 0; }
 .guardar button { background: var(--acento); border-color: var(--acento); color: #21160a; font-weight: 600; }
+input:disabled { opacity: .4; }
 .fila, .formatos { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
 .formatos button { flex: 1; padding: 4px 2px; }
 .formatos [aria-pressed='true'] { border-color: var(--acento); color: #ffd99f; }

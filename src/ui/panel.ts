@@ -14,6 +14,12 @@ interface Opciones {
   capturar(): HTMLCanvasElement;
 }
 
+declare global {
+  interface Window {
+    claude?: { use(n: 'downloads'): Promise<{ save(f: { filename: string; data: Blob }): Promise<unknown> } | null> };
+  }
+}
+
 // Imágenes locales opcionales; la carpeta no se sube al repositorio.
 const locales = import.meta.glob<string>('../../referencias-local/*.jpg', { eager: true, query: '?inline', import: 'default' });
 const imagenes: Record<string, string> = {};
@@ -144,6 +150,7 @@ export function crearPanel(o: Opciones) {
     const url = imagenPropia ?? (referencia ? imagenes[referencia] : undefined);
     if (url) img.src = url;
     img.hidden = !url;
+    rango('opacidad').disabled = !url;
   }
 
   $('.guardar').addEventListener('submit', (ev) => {
@@ -157,11 +164,24 @@ export function crearPanel(o: Opciones) {
     persistir(`«${e.nombre}» guardado en este navegador.`);
   });
 
-  function descargar(url: string, nombre: string) {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = nombre;
-    a.click();
+  async function descargar(data: Blob, filename: string) {
+    try {
+      if (window.claude) {
+        // Publicada como artefacto, la página no puede iniciar descargas por su cuenta.
+        const descargas = await window.claude.use('downloads');
+        if (!descargas) { estado.textContent = 'Esta vista no permite descargar archivos.'; return; }
+        await descargas.save({ filename, data });
+        return;
+      }
+      const url = URL.createObjectURL(data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch {
+      estado.textContent = 'No se ha guardado el archivo.';
+    }
   }
 
   function pedirArchivo(tipo: string, leer: (f: File) => void) {
@@ -175,9 +195,7 @@ export function crearPanel(o: Opciones) {
   const acciones: Record<string, () => void> = {
     exportar() {
       if (!propios.length) { estado.textContent = 'Todavía no hay encuadres guardados.'; return; }
-      const url = URL.createObjectURL(new Blob([JSON.stringify(propios, null, 2)], { type: 'application/json' }));
-      descargar(url, 'encuadres.json');
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      void descargar(new Blob([JSON.stringify(propios, null, 2)], { type: 'application/json' }), 'encuadres.json');
     },
     importar() {
       pedirArchivo('application/json', async (f) => {
@@ -189,7 +207,7 @@ export function crearPanel(o: Opciones) {
       });
     },
     captura() {
-      descargar(o.capturar().toDataURL('image/png'), 'encuadre.png');
+      o.capturar().toBlob((b) => { if (b) void descargar(b, 'encuadre.png'); }, 'image/png');
     },
     imagen() {
       pedirArchivo('image/*', (f) => {
