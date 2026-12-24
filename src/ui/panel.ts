@@ -5,14 +5,25 @@ import { SOL_INICIAL, type Sol } from '../escena/luz';
 import type { TelaViva } from '../tela/telaViva';
 import { descargar, descargarJson, pedirArchivo } from './archivos';
 import type { Flechas } from './flechas';
+import { CALIDADES, recordarCalidad, type Calidad } from '../calidad';
+import type { Orbita } from '../camara/orbita';
+import type { Funcion } from '../experiencia/funcion';
+import type { Musica } from '../musica/musica';
+import { PLANTILLA_FUNCION, crearPanelFuncion } from './panelFuncion';
 import { PLANTILLA_VIENTO, crearPanelViento } from './panelViento';
 
 interface Opciones {
   control: ControlCamara;
   luz: { fijar(s: Sol): void };
-  capas: { telas: THREE.Object3D; multitud: THREE.Object3D };
+  capas: { multitud: THREE.Object3D };
   tela: { viva: TelaViva; flechas: Flechas } | null;
   personas: number;
+  calidad: Calidad;
+  funcion: Funcion;
+  musica: Musica;
+  orbita: Orbita;
+  /** Empieza la función desde el principio. */
+  ver(): void;
   pedir(): void;
   recolocar(): void;
   capturar(): HTMLCanvasElement;
@@ -26,8 +37,9 @@ for (const [ruta, url] of Object.entries(locales)) imagenes[ruta.split('/').pop(
 const PLANTILLA = `
 <div class="marco" aria-hidden="true"><img alt="" hidden><i class="tercios"></i></div>
 <aside class="panel">
-  <h1>Maqueta del escenario</h1>
-  <details open>
+  <h1>El balcón</h1>
+  ${PLANTILLA_FUNCION}
+  <details>
     <summary>Encuadres</summary>
     <ol class="lista fijos"></ol>
     <ol class="lista propios"></ol>
@@ -59,11 +71,12 @@ const PLANTILLA = `
     <summary>Escena</summary>
     <label>Dirección del sol <output data-o="azimut"></output><input type="range" data-r="azimut" min="-180" max="180" step="1"></label>
     <label>Altura del sol <output data-o="elevacion"></output><input type="range" data-r="elevacion" min="5" max="88" step="1"></label>
-    <label class="si"><input type="checkbox" data-c="telas"> Telas provisionales</label>
     <label class="si"><input type="checkbox" data-c="multitud" checked> Multitud</label>
+    <p class="nota calidad-nota">Calidad. Al cambiarla, la página se recarga.</p>
+    <div class="formatos calidades" role="group" aria-label="Calidad"></div>
   </details>
   <footer>
-    <p>Arrastrar: orbitar. Botón derecho: desplazar. Rueda: acercar. W A S D, Q E: volar. 1 a 9: encuadres. Espacio: pausar la tela. H: ocultar panel.</p>
+    <p>Arrastrar: orbitar. Botón derecho: desplazar. Rueda: acercar. W A S D, Q E: volar. 1 a 9: encuadres. Espacio: pausar la tela. O: cámara en órbita. H: ocultar panel.</p>
     <p class="datos"></p>
   </footer>
 </aside>`;
@@ -135,6 +148,7 @@ export function crearPanel(o: Opciones) {
   }
 
   function elegir(e: Encuadre, inmediato = false) {
+    o.orbita.apagar();
     if (control.formato !== e.formato) {
       control.formato = e.formato;
       o.recolocar();
@@ -199,7 +213,7 @@ export function crearPanel(o: Opciones) {
 
   // --- Cámara ---
   function pintarFormatos() {
-    $('.formatos').replaceChildren(...Object.keys(FORMATOS).map((f) => {
+    $('.formatos:not(.calidades)').replaceChildren(...Object.keys(FORMATOS).map((f) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = f;
@@ -227,7 +241,6 @@ export function crearPanel(o: Opciones) {
     const [primera, ...resto] = raiz.querySelectorAll('.viento');
     primera.replaceChildren(primera.querySelector('summary')!, aviso);
     resto.forEach((s) => s.remove());
-    $<HTMLInputElement>('[data-c="telas"]').checked = true;
   }
 
   // --- Referencia y escena ---
@@ -255,19 +268,15 @@ export function crearPanel(o: Opciones) {
   raiz.addEventListener('change', (ev) => {
     const c = ev.target as HTMLInputElement;
     if (c.dataset.c === 'tercios') marco.classList.toggle('con-tercios', c.checked);
-    if (c.dataset.c === 'telas') o.capas.telas.visible = c.checked;
     if (c.dataset.c === 'multitud') o.capas.multitud.visible = c.checked;
     o.pedir();
   });
 
   addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLInputElement && e.target.type === 'text') return;
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key.toLowerCase() === 'h') {
-      oculto = !oculto;
-      raiz.classList.toggle('sin-panel', oculto);
-      o.recolocar();
-    }
+    if (e.ctrlKey || e.metaKey || e.altKey || o.funcion.modo !== 'editor') return;
+    if (e.key.toLowerCase() === 'h') mostrar(oculto);
+    if (e.key.toLowerCase() === 'o') { if (o.orbita.activa) o.orbita.apagar(); else o.orbita.encender(); }
     if (e.key === ' ' && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLInputElement)) {
       e.preventDefault();
       viento?.pausar();
@@ -277,6 +286,22 @@ export function crearPanel(o: Opciones) {
     if (n >= 1 && n <= ENCUADRES_FIJOS.length) elegir(ENCUADRES_FIJOS[n - 1]);
   });
 
+  function mostrar(si: boolean) {
+    oculto = !si;
+    raiz.classList.toggle('sin-panel', oculto);
+    o.recolocar();
+  }
+
+  const panelFuncion = crearPanelFuncion(raiz, o.funcion, o.musica, o.orbita, o.ver);
+  $('.calidades').replaceChildren(...CALIDADES.map((c) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = c.nombre;
+    b.setAttribute('aria-pressed', String(c === o.calidad));
+    b.addEventListener('click', () => { if (c !== o.calidad) { recordarCalidad(c.id); location.reload(); } });
+    return b;
+  }));
+
   pintarListas();
   pintarFormatos();
   pintarSol();
@@ -284,6 +309,8 @@ export function crearPanel(o: Opciones) {
 
   return {
     elegir,
+    mostrar,
+    pintarMusica: panelFuncion.pintar,
     vientoEditado: () => viento?.editado(),
     get oculto() { return oculto; },
     marcar,
@@ -298,6 +325,7 @@ export function crearPanel(o: Opciones) {
       Object.assign(marco.style, { left: `${m.x}px`, top: `${m.y}px`, width: `${m.ancho}px`, height: `${m.alto}px` });
     },
     refrescar() {
+      panelFuncion.refrescar();
       rango('focal').value = String(Math.log(control.focal));
       rango('giro').value = String(control.giro);
       salida('focal', `${Math.round(control.focal)} mm`);

@@ -145,7 +145,11 @@ function paredCincelada() {
     const n = mx_noise_float(vec3(s.add(torcida), br.mul(1.9), banda.mul(13.7)));
     return smoothstep(0.02, 0.42, n).mul(smoothstep(0, 0.16, fract(br)).mul(smoothstep(1, 0.84, fract(br))).mul(0.75).add(0.25));
   };
-  const talla = max(incisiones(0.5, 34, 0), incisiones(0.33, 56, 0.37).mul(0.7)).mul(visible(26)).toVar();
+  // Cada capa se funde con su media cuando sus cortes ya no caben en un píxel, como en las vistas de refilón
+  const talla = max(max(
+    mix(float(0.14), incisiones(0.62, 17, 0.61).mul(0.85), visible(12)),
+    mix(float(0.16), incisiones(0.46, 34, 0), visible(24))),
+    mix(float(0.12), incisiones(0.33, 56, 0.37).mul(0.7), visible(44))).toVar();
   // Zona torneada junto al eje: surcos finos y continuos
   const torno = smoothstep(2.35, 2.1, r).toVar();
   const surcos = sin(r.mul(78).add(mx_noise_float(p.mul(1.4)).mul(1.6))).mul(0.5).add(0.5).mul(visible(13)).mul(mx_noise_float(vec3(r.mul(9), 1, 2)).mul(0.5).add(0.6));
@@ -155,7 +159,7 @@ function paredCincelada() {
   const mancha = mx_noise_float(p.mul(0.5)).mul(0.22).add(mx_noise_float(p.mul(2.7)).mul(0.14));
   const grano = mx_noise_float(p.mul(60)).mul(0.13).mul(visible(60));
   const luz = float(1).add(anillo).add(mancha).add(grano).mul(hendido.mul(0.62).oneMinus()).mul(canal.mul(0.55).oneMinus());
-  const base = mix(vec3(0.054, 0.037, 0.027), vec3(0.092, 0.064, 0.043), smoothstep(-0.35, 0.4, mancha.add(anillo)));
+  const base = mix(vec3(0.047, 0.033, 0.025), vec3(0.08, 0.057, 0.041), smoothstep(-0.35, 0.4, mancha.add(anillo)));
   m.colorNode = base.mul(luz);
   m.normalNode = conRelieve(hendido.mul(-0.007).sub(canal.mul(0.03)).add(grano.mul(0.01)), normalViewGeometry.mul(sign(dot(normalViewGeometry, positionView)).negate()));
   // El sol entra de refilón: solo se nota como un tono más cálido
@@ -172,10 +176,10 @@ function piedraOscura(hex: number) {
 }
 
 export const mat = {
-  piedraClara: piedra(0xdcc8a2, { ao: true }),
-  moldura: piedra(0xd8c39c, { plana: true, lados: THREE.DoubleSide }),
-  piedraMedia: piedra(0xcbb48b, { ao: true }),
-  muro: piedra(0xdcc8a2, { muro: true }),
+  piedraClara: piedra(0xd9cbb0, { ao: true }),
+  moldura: piedra(0xd5c6a9, { plana: true, lados: THREE.DoubleSide }),
+  piedraMedia: piedra(0xc8b697, { ao: true }),
+  muro: piedra(0xdacbad, { muro: true }),
   losa: piedraLejana(0xd2bf99, true),
   viga: piedraLejana(0xe2d2ae),
   losaOscura: piedraLejana(0xa98c66),

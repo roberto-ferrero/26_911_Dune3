@@ -13,6 +13,10 @@ export class ControlCamara {
   focal = 50;
   giro = 0;
   formato = '16:9';
+  /** Durante la función el marco ocupa toda la pantalla. */
+  completa = false;
+  /** Aparta la figura del centro, en fracción del ancho: en la portada deja sitio al título. */
+  aparte = 0;
   marco: Marco = { x: 0, y: 0, ancho: 1, alto: 1 };
 
   private teclas = new Set<string>();
@@ -44,7 +48,7 @@ export class ControlCamara {
   redimensionar(ancho: number, alto: number, util: Marco) {
     this.lienzo = { ancho, alto };
     this.camara.aspect = ancho / alto;
-    const f = FORMATOS[this.formato];
+    const f = this.completa ? util.ancho / util.alto : FORMATOS[this.formato];
     const w = Math.min(util.ancho, util.alto * f);
     const h = w / f;
     this.marco = { x: util.x + (util.ancho - w) / 2, y: util.y + (util.alto - h) / 2, ancho: w, alto: h };
@@ -58,7 +62,7 @@ export class ControlCamara {
     const mitad = SENSOR / 2 / this.focal; // tangente del semiángulo horizontal
     this.camara.fov = THREE.MathUtils.radToDeg(2 * Math.atan((mitad * alto) / m.ancho));
     // Centra la óptica en el marco aunque los paneles lo desplacen
-    this.camara.setViewOffset(ancho, alto, ancho / 2 - (m.x + m.ancho / 2), alto / 2 - (m.y + m.alto / 2), ancho, alto);
+    this.camara.setViewOffset(ancho, alto, ancho / 2 - (m.x + m.ancho * (0.5 + this.aparte)), alto / 2 - (m.y + m.alto / 2), ancho, alto);
     this.camara.updateProjectionMatrix();
     this.alCambiar();
   }
@@ -75,6 +79,16 @@ export class ControlCamara {
     this.viaje = inmediato ? null : { t: 0, de: this.actual(''), a: e };
     if (inmediato) this.poner(e, e, 1);
     this.alCambiar();
+  }
+
+  /** Coloca la cámara sin transición, para un movimiento que se calcula en cada fotograma. */
+  seguir(posicion: THREE.Vector3, objetivo: THREE.Vector3, focal: number, giro: number) {
+    this.viaje = null;
+    this.camara.position.copy(posicion);
+    this.orbita.target.copy(objetivo);
+    this.focal = focal;
+    this.giro = giro;
+    this.aplicarOptica();
   }
 
   private poner(de: Encuadre, a: Encuadre, k: number) {

@@ -9,6 +9,8 @@ export interface Parche {
   ancho: number;
   /** Peso respecto al del panel de control. */
   peso: number;
+  /** Banda del espectro de la música que la empuja, de 0 (graves) a 7 (agudos). Admite decimales. */
+  banda: number;
   /** Resistencia a doblarse respecto a la del panel. */
   rigidez: number;
   tejido: 'gasa' | 'raso';
@@ -29,6 +31,7 @@ interface Patron {
   largo: number;
   ancho: number;
   peso?: number;
+  banda: number;
   /** Línea de costura, con t de 0 a 1 a lo ancho. */
   costura(t: number): THREE.Vector3;
   /** Hacia dónde sale la tela al empezar. */
@@ -52,7 +55,7 @@ function pano(p: Patron): Parche {
   };
   const hilo = p.ancho / (p.nv - 1);
   return {
-    nombre: p.nombre, nu: p.nu, nv: p.nv, largo: p.largo, ancho: p.ancho, peso: p.peso ?? 1, rigidez: 1, tejido: 'gasa', cerrado: false, dosExtremos: !!p.final,
+    nombre: p.nombre, nu: p.nu, nv: p.nv, largo: p.largo, ancho: p.ancho, peso: p.peso ?? 1, banda: p.banda, rigidez: 1, tejido: 'gasa', cerrado: false, dosExtremos: !!p.final,
     distancia: (i, i2, dj) => Math.hypot(((i2 - i) * p.largo) / (p.nu - 1), dj * hilo),
     posicion(i, j) {
       const s = i / (p.nu - 1);
@@ -98,14 +101,14 @@ const pecho = (x: number, y: number) => {
  * Falda de raso cortada al bies: un sector de corona circular, liso en la cadera
  * y con vuelo en el bajo. Es algo más larga que la pierna para posarse en el suelo.
  */
-function falda(): Parche {
-  const nu = 84, nv = 216, largo = 1.17, vuelo = 4;
+function falda(nu: number, nv: number): Parche {
+  const largo = 1.17, vuelo = 4;
   const contorno = Array.from({ length: 400 }, (_, k) => cintura((k / 400) * 2 * Math.PI)
     .distanceTo(cintura(((k + 1) / 400) * 2 * Math.PI))).reduce((a, b) => a + b);
   const sector = (vuelo - contorno) / largo;
   const r0 = contorno / sector;
   return {
-    nombre: 'falda', nu, nv, largo, ancho: contorno, peso: 16, rigidez: 2.5, tejido: 'raso', cerrado: true, dosExtremos: false,
+    nombre: 'falda', nu, nv, largo, ancho: contorno, peso: 16, banda: 0.5, rigidez: 2.5, tejido: 'raso', cerrado: true, dosExtremos: false,
     posicion(i, j) {
       const s = i / (nu - 1), a = (j / nv) * 2 * Math.PI;
       const q = cintura(a);
@@ -121,25 +124,25 @@ function falda(): Parche {
 
 /** La tira suelta de la fase 2, sobre el antebrazo izquierdo. */
 export const unaTira = (): Parche[] => [
-  pano({ nombre: 'tira', nu: 96, nv: 24, largo: 1.7, ancho: 0.55, costura: brazo(1, 0.72, 0.97), salida: abanico(v(0.35, 1, -0.05), v(0.25, 0, 0)) }),
+  pano({ nombre: 'tira', banda: 4, nu: 96, nv: 24, largo: 1.7, ancho: 0.55, costura: brazo(1, 0.72, 0.97), salida: abanico(v(0.35, 1, -0.05), v(0.25, 0, 0)) }),
 ];
 
-/** Todas las telas de la escena, unas 53.000 partículas. */
-export function vestuario(): Parche[] {
+/** Todas las telas de la escena, unas 53.000 partículas. `hilos` reduce la trama en equipos modestos. */
+export function vestuario(hilos = 1): Parche[] {
   const lista: Patron[] = [];
   for (const s of [1, -1] as const) {
     const l = s > 0 ? 'izquierda' : 'derecha';
     // Haces que suben desde el antebrazo
     lista.push(
-      { nombre: `haz-largo-${l}`, nu: 96, nv: 26, largo: 1.9, ancho: 0.62, costura: brazo(s, 0.86, 0.98), salida: abanico(v(s * 0.3, 1, -0.05), v(s * 0.2, 0, 0)) },
-      { nombre: `haz-corto-${l}`, nu: 96, nv: 26, largo: 1.5, ancho: 0.64, costura: brazo(s, 0.66, 0.77), salida: abanico(v(s * 0.75, 1, -0.2), v(s * 0.2, 0, 0)) },
+      { nombre: `haz-largo-${l}`, banda: s > 0 ? 6 : 5, nu: 96, nv: 26, largo: 1.9, ancho: 0.62, costura: brazo(s, 0.86, 0.98), salida: abanico(v(s * 0.3, 1, -0.05), v(s * 0.2, 0, 0)) },
+      { nombre: `haz-corto-${l}`, banda: s > 0 ? 4 : 5.5, nu: 96, nv: 26, largo: 1.5, ancho: 0.64, costura: brazo(s, 0.66, 0.77), salida: abanico(v(s * 0.75, 1, -0.2), v(s * 0.2, 0, 0)) },
       // Lo que cae a los lados pesa más: si no, la corriente ascendente lo levanta todo
       // Banda que cuelga por detrás de la muñeca
-      { nombre: `banda-${l}`, nu: 80, nv: 20, largo: 1.3, ancho: 0.4, peso: 8, costura: (t) => brazo(s, 0.7, 0.92)(t).add(v(0, -0.03, -0.045)), salida: abanico(v(s * 0.35, -1, -0.35), v(s * 0.15, 0, 0)) },
+      { nombre: `banda-${l}`, banda: s > 0 ? 3 : 2, nu: 80, nv: 20, largo: 1.3, ancho: 0.4, peso: 8, costura: (t) => brazo(s, 0.7, 0.92)(t).add(v(0, -0.03, -0.045)), salida: abanico(v(s * 0.35, -1, -0.35), v(s * 0.15, 0, 0)) },
       // Paño ancho, del hombro al codo
-      { nombre: `manto-${l}`, nu: 72, nv: 44, largo: 1.25, ancho: 0.95, peso: s > 0 ? 7 : 4.5, costura: (t) => brazo(s, 0.06, 0.42)(t).add(v(0, -0.01, -0.05)), salida: abanico(v(s * 0.9, -0.15, -0.6), v(s * 0.1, -0.5, 0)) },
+      { nombre: `manto-${l}`, banda: s > 0 ? 1.5 : 2.5, nu: 72, nv: 44, largo: 1.25, ancho: 0.95, peso: s > 0 ? 7 : 4.5, costura: (t) => brazo(s, 0.06, 0.42)(t).add(v(0, -0.01, -0.05)), salida: abanico(v(s * 0.9, -0.15, -0.6), v(s * 0.1, -0.5, 0)) },
       // Capa abierta, de la espalda al suelo
-      { nombre: `capa-${l}`, nu: 72, nv: 36, largo: 1.4, ancho: 0.8, peso: 8, costura: entre(v(s * 0.115, 1.33, -0.112), v(s * 0.16, 1.405, -0.075)), salida: abanico(v(s * 0.4, -1, -0.55), v(s * 0.5, 0, 0.1)) },
+      { nombre: `capa-${l}`, banda: s > 0 ? 0.5 : 1, nu: 72, nv: 36, largo: 1.4, ancho: 0.8, peso: 8, costura: entre(v(s * 0.115, 1.33, -0.112), v(s * 0.16, 1.405, -0.075)), salida: abanico(v(s * 0.4, -1, -0.55), v(s * 0.5, 0, 0.1)) },
     );
   }
 
@@ -149,13 +152,13 @@ export function vestuario(): Parche[] {
     return v(0.118 * Math.sin(a), 1.602 + 0.12 * Math.cos(a), z);
   };
   lista.push(
-    { nombre: 'velo-espalda', nu: 72, nv: 44, largo: 1.35, ancho: 0.95, costura: coronilla(-0.068, 2.5), salida: abanico(v(0, 0.1, -1), v(0.5, 0, 0)) },
-    { nombre: 'velo-cara', nu: 40, nv: 36, peso: 6, largo: 0.45, ancho: 0.38, costura: coronilla(-0.045, 3.6), salida: () => v(0, 0.25, 1), final: (t) => pecho((t - 0.5) * 0.24, 1.37) },
+    { nombre: 'velo-espalda', banda: 3.5, nu: 72, nv: 44, largo: 1.35, ancho: 0.95, costura: coronilla(-0.068, 2.5), salida: abanico(v(0, 0.1, -1), v(0.5, 0, 0)) },
+    { nombre: 'velo-cara', banda: 7, nu: 40, nv: 36, peso: 6, largo: 0.45, ancho: 0.38, costura: coronilla(-0.045, 3.6), salida: () => v(0, 0.25, 1), final: (t) => pecho((t - 0.5) * 0.24, 1.37) },
   );
 
   // Gasa fruncida que cubre el corpiño, del escote a la cintura
   lista.push({
-    nombre: 'pechera', nu: 32, nv: 48, largo: 0.36, ancho: 0.62, peso: 4,
+    nombre: 'pechera', banda: 4, nu: 32, nv: 48, largo: 0.36, ancho: 0.62, peso: 4,
     costura: (t) => pecho((t - 0.5) * 0.28, 1.388), salida: () => v(0, 0, 1),
     final: (t) => cintura((t - 0.5) * 2.4, 0.006),
   });
@@ -164,10 +167,11 @@ export function vestuario(): Parche[] {
   for (const s of [1, -1]) {
     const angulo = (t: number) => s * (0.35 + t * 1.75);
     lista.push({
-      nombre: `sobrefalda-${s > 0 ? 'izquierda' : 'derecha'}`, nu: 60, nv: 34, largo: 1.12, ancho: 1, peso: 14,
+      nombre: `sobrefalda-${s > 0 ? 'izquierda' : 'derecha'}`, banda: s > 0 ? 1 : 2, nu: 60, nv: 34, largo: 1.12, ancho: 1, peso: 14,
       costura: (t) => cintura(angulo(t), 0.012),
       salida: (t) => v(0.55 * Math.sin(angulo(t)), -1, 0.5 * Math.cos(angulo(t))),
     });
   }
-  return [falda(), ...lista.map(pano)];
+  const menos = (n: number) => Math.max(8, Math.round((n * hilos) / 2) * 2);
+  return [falda(menos(84), menos(216)), ...lista.map((p) => pano({ ...p, nu: menos(p.nu), nv: menos(p.nv) }))];
 }

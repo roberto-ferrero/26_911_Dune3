@@ -2,7 +2,8 @@ import * as THREE from 'three/webgpu';
 import {
   Fn, If, abs, cross, dot, float, instanceIndex, instancedArray, int, length, max, min, sqrt, uniform, vec3, vec4,
 } from 'three/tsl';
-import { chocar } from './cuerpo';
+import { coser, situar, type Costura, type Pose } from '../escena/pose';
+import { Cuerpo, chocar } from './cuerpo';
 import type { Parche } from './parches';
 import type { Viento } from './viento';
 
@@ -49,13 +50,18 @@ export class SimuladorTela {
 
   private uDensidad = uniform(0.035);
   private uPliegue = uniform(0.1);
+  private uPasos = uniform(1);
+  private cuerpo: Cuerpo;
+  private costuras: Costura[];
+  private destinos: THREE.StorageBufferNode<'vec4'>;
+  private mover: THREE.ComputeNode;
   private inicio: THREE.ComputeNode;
   private soplar: THREE.ComputeNode;
   private paso: THREE.ComputeNode[];
   private pendiente = 0;
   private reiniciarAntes = true;
 
-  constructor(readonly parches: Parche[], viento: Viento, private ajustes: AjustesTela) {
+  constructor(readonly parches: Parche[], viento: Viento, private ajustes: AjustesTela, private mujer: { pose: Pose; mallas: THREE.BufferGeometry[] }) {
     this.total = parches.reduce((n, p) => n + p.nu * p.nv, 0);
     const n = this.total;
     const pos0 = new Float32Array(n * 4); // xyz, masa inversa
@@ -66,13 +72,18 @@ export class SimuladorTela {
     const largos = new Float32Array(n * V); // distancia a la que descansa
     const uv = new Float32Array(n * 2);
     const indices = { gasa: [] as number[], raso: [] as number[] };
+    const banda = new Float32Array(n);
+    const sujetas: number[] = [], puntos: THREE.Vector3[] = [];
     let base = 0;
     for (const p of parches) {
       for (let i = 0; i < p.nu; i++) {
         for (let j = 0; j < p.nv; j++) {
           const k = base + i * p.nv + j;
           const q = p.posicion(i, j);
-          pos0.set([q.x, q.y, q.z, i === 0 || (p.dosExtremos && i === p.nu - 1) ? 0 : 1], k * 4);
+          const sujeta = i === 0 || (p.dosExtremos && i === p.nu - 1);
+          pos0.set([q.x, q.y, q.z, sujeta ? 0 : 1], k * 4);
+          if (sujeta) { sujetas.push(k); puntos.push(q); }
+          banda[k] = p.banda;
           const u = (i / (p.nu - 1)) * p.largo;
           reposo.set([p.rigidez, p.tejido === 'raso' ? 0.15 : 1, u, p.peso], k * 4);
           info.set([i, j, (p.nu << 16) | (p.cerrado ? CERRADO : 0) | p.nv, base], k * 4);
@@ -93,6 +104,13 @@ export class SimuladorTela {
       base += p.nu * p.nv;
     }
 
+    // Cada costura sigue a la piel o al vestido que tiene debajo
+    this.cuerpo = new Cuerpo(mujer.pose);
+    this.costuras = coser(puntos, mujer.mallas, mujer.pose);
+    this.destinos = instancedArray(sujetas.length, 'vec4');
+    const bSujetas = instancedArray(new Uint32Array(sujetas), 'uint');
+    const bBanda = instancedArray(banda, 'float');
+    const bFase = instancedArray(1, 'float'); // avance dentro del fotograma, de 0 a 1
     const bInicial = instancedArray(pos0, 'vec4');
     const bReposo = instancedArray(reposo, 'vec4');
     const bInfo = instancedArray(info, 'uvec4');
@@ -114,8 +132,17 @@ export class SimuladorTela {
 
     // El viento cambia despacio: basta calcularlo una vez por fotograma.
     this.soplar = Fn(() => {
-      bViento.element(instanceIndex).assign(vec4(viento.en(bA.element(instanceIndex).xyz).mul(vec3(1, bReposo.element(instanceIndex).y, 1)), 0));
+      const r = bReposo.element(instanceIndex).toVar();
+      const v = viento.en(bA.element(instanceIndex).xyz, bBanda.element(instanceIndex), r.z);
+      bViento.element(instanceIndex).assign(vec4(v.mul(vec3(1, r.y, 1)), 0));
     })().compute(n);
+
+    // Lo que avanza cada punto cosido en un paso. Los sujetos no usan su velocidad, y ahí se guarda.
+    this.mover = Fn(() => {
+      const k = bSujetas.element(instanceIndex);
+      bVel.element(k).assign(vec4(this.destinos.element(instanceIndex).xyz.sub(bA.element(k).xyz).div(this.uPasos), 0));
+      bFase.element(0).assign(0);
+    })().compute(sujetas.length);
 
     const predecir = Fn(() => {
       const a = bA.element(instanceIndex).toVar();
@@ -136,7 +163,8 @@ export class SimuladorTela {
         vel.addAssign(wt.mul(ft.div(ft.add(1))));
         vel.y.subAssign(9.81 * PASO);
         x.addAssign(vel.mul(PASO));
-      });
+      }).Else(() => { x.addAssign(vel); });
+      If(instanceIndex.equal(0), () => { bFase.element(0).addAssign(float(1).div(this.uPasos)); });
       bB.element(instanceIndex).assign(vec4(x, a.w));
     })().compute(n);
 
@@ -177,19 +205,19 @@ export class SimuladorTela {
         const x = bB.element(instanceIndex).xyz.toVar();
         const inf = bInfo.element(instanceIndex);
         // La sujeción limita lo lejos que puede llegar cada punto
-        const ancla = bInicial.element(inf.w.add(inf.y)).xyz;
+        const ancla = bB.element(inf.w.add(inf.y)).xyz;
         const d = x.sub(ancla).toVar();
         const l = max(length(d), 1e-6);
         x.assign(ancla.add(d.mul(min(1, bReposo.element(instanceIndex).z.mul(1.01).div(l)))));
 
         const roce = float(0).toVar();
-        chocar(x, roce);
+        chocar(x, roce, this.cuerpo, bFase.element(0));
         const vel = x.sub(a.xyz).div(PASO).mul(float(1).sub(roce)).mul(1 - 0.25 * PASO).toVar();
         const rapidez = length(vel);
         vel.mulAssign(min(1, float(25).div(max(rapidez, 1e-4))));
         bVel.element(instanceIndex).assign(vec4(vel, 0));
         bA.element(instanceIndex).assign(vec4(x, a.w));
-      });
+      }).Else(() => { bA.element(instanceIndex).assign(bB.element(instanceIndex)); });
     })().compute(n);
 
     const ida = resolver(bB, bC);
@@ -225,14 +253,19 @@ export class SimuladorTela {
     this.pendiente -= pasos * PASO;
     pasos = Math.min(pasos, MAX_PASOS);
     viento.avanzar(pasos * PASO);
-    const cola = [this.soplar];
+    this.uPasos.value = pasos;
+    this.cuerpo.mover();
+    const lugar = this.destinos.value, p = new THREE.Vector3();
+    this.costuras.forEach((c, k) => { situar(c, this.mujer.pose, p).toArray(lugar.array, k * 4); });
+    lugar.needsUpdate = true;
+    const cola = [this.mover, this.soplar];
     for (let k = 0; k < pasos; k++) cola.push(...this.paso);
     renderer.compute(cola);
     return pasos;
   }
 
   liberar() {
-    for (const c of [this.inicio, this.soplar, ...new Set(this.paso)]) c.dispose();
+    for (const c of [this.inicio, this.mover, this.soplar, ...new Set(this.paso)]) c.dispose();
     this.geometrias.gasa.dispose();
     this.geometrias.raso.dispose();
   }

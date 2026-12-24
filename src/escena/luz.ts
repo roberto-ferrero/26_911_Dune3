@@ -22,7 +22,7 @@ function crearEntorno(renderer: THREE.WebGPURenderer) {
   return pmrem.fromScene(escena, 0.02).texture;
 }
 
-export function crearLuz(escena: THREE.Scene, renderer: THREE.WebGPURenderer) {
+export function crearLuz(escena: THREE.Scene, renderer: THREE.WebGPURenderer, sombra: number) {
   const bruma = color(0xf0ddb6);
   // El cielo es una malla y no el fondo de la escena, para poder dibujarlo en la capa lejana
   const cielo = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false }));
@@ -37,12 +37,12 @@ export function crearLuz(escena: THREE.Scene, renderer: THREE.WebGPURenderer) {
   const altura = max(positionWorld.y.add(90), 0);
   const nube = mx_noise_float(positionWorld.mul(vec3(0.0042, 0.011, 0.0042)).add(vec3(time.mul(0.022), 0, time.mul(0.013)))).mul(0.55)
     .add(mx_noise_float(positionWorld.mul(0.017).add(vec3(time.mul(0.045), 0, 0))).mul(0.25)).add(1);
-  const espesor = distancia.mul(0.00016).add(distancia.sub(60).max(0).mul(0.00017).mul(exp(altura.div(-38))).mul(nube));
+  const espesor = distancia.mul(0.00013).add(distancia.sub(60).max(0).mul(0.00012).mul(exp(altura.div(-38))).mul(nube));
   escena.fogNode = fog(bruma, exp(espesor.negate()).oneMinus().mul(0.94));
 
   const sol = new THREE.DirectionalLight(0xffe9c8, 4.4);
   sol.castShadow = true;
-  sol.shadow.mapSize.set(4096, 4096);
+  sol.shadow.mapSize.set(sombra, sombra);
   const s = sol.shadow.camera;
   sol.shadow.bias = -0.0004;
   sol.target.position.set(0, 3, -2);

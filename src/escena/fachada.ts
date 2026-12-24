@@ -131,16 +131,20 @@ function crearRanura() {
     for (let i = 0; i <= n; i++) {
       const y = yMin + ((yMax - yMin) * i) / n;
       const fondo = pared(0, y);
-      for (const [x, dz] of seccion) pos.push(x, y, fondo + dz);
+      // El saliente se mide perpendicular a la pared, que abajo es casi horizontal
+      const ny = -y / c.radio ** 2, nz = -fondo / c.profundidad ** 2, l = Math.hypot(ny, nz);
+      for (const [x, d] of seccion) pos.push(x, y + (ny / l) * d, fondo + (nz / l) * d);
       if (i < n) for (let k = 0; k < 3; k++) {
         const a = i * 4 + k;
         idx.push(a, a + 1, a + 4, a + 1, a + 5, a + 4);
       }
     }
-    // Tapa superior
-    const z1 = pared(0, yMax), t = pos.length / 3;
-    pos.push(x0, yMax, z1 - 0.3, x1, yMax, z1 - 0.3, x1, yMax, z1 + saliente, x0, yMax, z1 + saliente);
-    idx.push(t, t + 1, t + 2, t, t + 2, t + 3);
+    // Tapas de los dos extremos
+    for (const i of [0, n]) {
+      const t = pos.length / 3;
+      pos.push(...pos.slice(i * 12, i * 12 + 12));
+      idx.push(...(i ? [t, t + 3, t + 2, t, t + 2, t + 1] : [t, t + 1, t + 2, t, t + 2, t + 3]));
+    }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setIndex(idx);
@@ -149,13 +153,15 @@ function crearRanura() {
     malla.receiveShadow = malla.castShadow = true;
     return malla;
   };
-  const abajo = -c.radio * 0.98;
+  // Acaba en un umbral que, de frente, queda detrás del balcón
+  const abajo = -c.radio * 0.935;
   const marco = mat.marcoRanura;
   g.add(tira(-0.5, 0.5, abajo, 0.15, 0.06, mat.ranura));
+  g.add(tira(-0.8, 0.8, abajo - 0.3, abajo, 0.5, marco)); // umbral
   for (const s of [-1, 1]) {
     for (let i = 0; i < 3; i++) {
       const a = s * (0.5 + i * 0.1);
-      g.add(tira(Math.min(a, a + s * 0.09), Math.max(a, a + s * 0.09), abajo, 1.2 + i * 0.1, [0.24, 0.36, 0.48][i], marco));
+      g.add(tira(Math.min(a, a + s * 0.09), Math.max(a, a + s * 0.09), abajo - i * 0.12, 1.2 + i * 0.1, [0.24, 0.36, 0.48][i], marco));
     }
     g.add(tira(Math.min(s * 0.8, s * 1.45), Math.max(s * 0.8, s * 1.45), abajo, -3.4, 0.2, marco));
   }

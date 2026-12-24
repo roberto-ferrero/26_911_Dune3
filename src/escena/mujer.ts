@@ -1,10 +1,11 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, abs, attribute, cameraPosition, clamp, cross, dot, float, length, max, mix, mx_fractal_noise_float, mx_noise_float, normalize,
-  normalView, positionLocal, positionWorld, pow, select, sin, smoothstep, sqrt, step, time, transformNormalToView, normalLocal, uniform, varying, vec2, vec3,
+  normalGeometry, normalView, positionGeometry, positionLocal, positionWorld, pow, select, sin, smoothstep, sqrt, step, time, transformNormalToView, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import { CUERPO, cargarFigura } from './figura';
 import { mat } from './materiales';
+import { Pose } from './pose';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -29,18 +30,20 @@ const abierto = Fn(([p]: [THREE.Node<'vec3'>]) => {
 });
 
 /** Relieve de la normal a partir de un campo de altura en metros. */
-const relieve = (altura: (p: THREE.Node<'vec3'>) => THREE.Node<'float'>, paso: number) => Fn(() => {
-  const p = positionLocal;
+const relieve = (cuerpo: ReturnType<Pose['nodos']>, altura: (p: THREE.Node<'vec3'>) => THREE.Node<'float'>, paso: number) => Fn(() => {
+  const p = positionGeometry;
   const h = altura(p);
   const g = vec3(altura(p.add(vec3(paso, 0, 0))).sub(h), altura(p.add(vec3(0, paso, 0))).sub(h), altura(p.add(vec3(0, 0, paso))).sub(h)).div(paso);
-  const n = normalize(normalLocal);
-  return transformNormalToView(normalize(n.sub(g.sub(n.mul(dot(g, n))))));
+  const n = normalize(normalGeometry);
+  return transformNormalToView(normalize(normalize(cuerpo.normal).sub(cuerpo.giro.mul(g.sub(n.mul(dot(g, n)))))));
 })();
 
-function materialPiel(haciaSol: THREE.UniformNode<'vec3', THREE.Vector3>) {
+function materialPiel(haciaSol: THREE.UniformNode<'vec3', THREE.Vector3>, pose: Pose) {
   const m = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.52, clearcoat: 0.12, clearcoatRoughness: 0.5 });
   const zonas = attribute<'vec4'>('zonas', 'vec4'); // labios, uñas, párpados, pelo
-  const p = positionLocal;
+  const p = positionGeometry;
+  const cuerpo = pose.nodos();
+  m.positionNode = cuerpo.posicion;
   const manchas = mx_fractal_noise_float(p.mul(38), 3).mul(0.5).add(0.5);
   const poro = mx_noise_float(p.mul(900));
   const base = mix(vec3(0.47, 0.285, 0.195), vec3(0.56, 0.35, 0.25), manchas);
@@ -64,7 +67,7 @@ function materialPiel(haciaSol: THREE.UniformNode<'vec3', THREE.Vector3>) {
   m.roughnessNode = float(0.52).sub(zonas.x.mul(0.14)).sub(zonas.y.mul(0.2)).add(zonas.w.mul(0.48));
   m.clearcoatNode = zonas.w.oneMinus().mul(0.12);
   m.specularIntensityNode = zonas.w.mul(-0.9).add(1);
-  m.normalNode = relieve((q) => mx_noise_float(q.mul(1100)).mul(0.00003).add(mx_noise_float(q.mul(260)).mul(0.00007)), 0.0004);
+  m.normalNode = relieve(cuerpo, (q) => mx_noise_float(q.mul(1100)).mul(0.00003).add(mx_noise_float(q.mul(260)).mul(0.00007)), 0.0004);
   // La luz que se difunde bajo la piel tiñe de rojo el borde de la sombra
   const nl = dot(normalView, haciaSol.transformDirection(THREE.TSL.cameraViewMatrix));
   const borde = smoothstep(-0.35, 0.05, nl).mul(smoothstep(0.5, 0.0, nl));
@@ -82,18 +85,19 @@ export function materialRaso(haciaSol: THREE.UniformNode<'vec3', THREE.Vector3>)
   return m;
 }
 
-function materialCorpino(haciaSol: THREE.UniformNode<'vec3', THREE.Vector3>) {
+function materialCorpino(haciaSol: THREE.UniformNode<'vec3', THREE.Vector3>, pose: Pose) {
   const m = materialRaso(haciaSol);
-  const f = abierto(positionLocal);
+  const cuerpo = pose.nodos();
+  const f = abierto(positionGeometry);
   m.opacityNode = step(f, 0);
   m.alphaTest = 0.5;
   // Dobladillo: el borde se hunde un poco y recoge sombra
   const dobladillo = smoothstep(-0.007, -0.004, f).mul(0.25).add(smoothstep(-0.0015, 0, f).mul(0.35));
   m.colorNode = vec3(0.90, 0.875, 0.845).mul(dobladillo.oneMinus());
   // Bajo la falda se recoge hacia dentro para no asomar
-  const eje = vec3(0, positionLocal.y, 0.02);
-  m.positionNode = positionLocal.sub(normalize(positionLocal.sub(eje)).mul(smoothstep(1.062, 1.04, positionLocal.y).mul(0.022)));
-  m.normalNode = relieve((q) => {
+  const eje = vec3(0, positionGeometry.y, 0.02);
+  m.positionNode = cuerpo.posicion.sub(normalize(positionGeometry.sub(eje)).mul(smoothstep(1.062, 1.04, positionGeometry.y).mul(0.022)));
+  m.normalNode = relieve(cuerpo, (q) => {
     // Arrugas finas: tensas en el torso, más marcadas en las mangas
     const manga = smoothstep(0.16, 0.26, abs(q.x));
     const larga = mx_noise_float(q.mul(vec3(22, 60, 40))).mul(0.0011);
@@ -104,11 +108,15 @@ function materialCorpino(haciaSol: THREE.UniformNode<'vec3', THREE.Vector3>) {
   return m;
 }
 
-function materialPelo(haciaSol: THREE.UniformNode<'vec3', THREE.Vector3>, soplo: THREE.UniformNode<'vec3', THREE.Vector3>) {
+function materialPelo(haciaSol: THREE.UniformNode<'vec3', THREE.Vector3>, soplo: THREE.UniformNode<'vec3', THREE.Vector3>, pose: Pose) {
   const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 1 });
   const h = attribute<'vec4'>('hebra', 'vec4');
-  const t = attribute<'vec3'>('tangente', 'vec3');
-  const centro = positionLocal;
+  // Las raíces siguen a la cabeza y las puntas descansan en la espalda
+  const cabeza = pose.nodoCabeza();
+  const sigue = smoothstep(1.3, 1.56, positionGeometry.y);
+  const tangente = attribute<'vec3'>('tangente', 'vec3');
+  const t = normalize(mix(tangente, cabeza.mul(vec4(tangente, 0)).xyz, sigue));
+  const centro = mix(positionGeometry, cabeza.mul(vec4(positionGeometry, 1)).xyz, sigue);
   // Las puntas se mecen con el viento
   const vaiven = sin(time.mul(1.7).add(h.z.mul(2.2)).add(centro.y.mul(9))).mul(0.5).add(sin(time.mul(2.9).add(centro.x.mul(20))).mul(0.3));
   const mecido = centro.add(soplo.mul(vaiven.add(0.7)).mul(h.y.pow(2.2)).mul(0.012));
@@ -158,13 +166,26 @@ export async function crearMujer() {
   const soplo = uniform(new THREE.Vector3());
   const g = new THREE.Group();
   g.name = 'mujer';
-  const piel = new THREE.Mesh(figura.piel, materialPiel(haciaSol));
-  const vestido = new THREE.Mesh(figura.vestido, materialCorpino(haciaSol));
-  const pelo = new THREE.Mesh(figura.pelo, materialPelo(haciaSol, soplo));
-  for (const m of [piel, vestido, pelo]) m.castShadow = m.receiveShadow = true;
-  pelo.frustumCulled = false;
-  g.add(piel, vestido, pelo, ojo('izq'), ojo('der'));
-  return { grupo: g, haciaSol: haciaSol.value, soplo: soplo.value };
+  const pose = new Pose(figura.esqueleto);
+  const piel = new THREE.Mesh(figura.piel, materialPiel(haciaSol, pose));
+  const vestido = new THREE.Mesh(figura.vestido, materialCorpino(haciaSol, pose));
+  const pelo = new THREE.Mesh(figura.pelo, materialPelo(haciaSol, soplo, pose));
+  for (const m of [piel, vestido, pelo]) {
+    m.castShadow = m.receiveShadow = true;
+    m.frustumCulled = false; // se mueven en el sombreador
+  }
+  const ojos = new THREE.Group();
+  ojos.matrixAutoUpdate = false;
+  ojos.add(ojo('izq'), ojo('der'));
+  g.add(piel, vestido, pelo, ojos);
+  return {
+    grupo: g, haciaSol: haciaSol.value, soplo: soplo.value, pose, mallas: [figura.piel, figura.vestido],
+    actualizar() {
+      pose.actualizar();
+      ojos.matrix.copy(pose.desdeAlzada[pose.hueso('head')]);
+      ojos.matrixWorldNeedsUpdate = true;
+    },
+  };
 }
 
 /** Falda fija para los navegadores que no pueden simular la tela. */

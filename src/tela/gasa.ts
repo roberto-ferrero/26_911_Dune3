@@ -43,7 +43,7 @@ export function crearGasa(sim: SimuladorTela, luz: { haciaSol: THREE.Vector3 }) 
   const directa = max(nl, 0).mul(0.75);
   const atraviesa = max(nl.negate(), 0).mul(0.85);
   const contraluz = pow(max(dot(vista.negate(), l), 0), 3).mul(0.45);
-  const sol = vec3(1, 0.955, 0.88).mul(directa.add(atraviesa).add(contraluz).add(0.28).mul(1.55));
+  const sol = vec3(1, 0.975, 0.935).mul(directa.add(atraviesa).add(contraluz).add(0.28).mul(1.55));
   const cielo = mix(vec3(0.24, 0.2, 0.16), vec3(0.3, 0.335, 0.39), nrm.y.mul(0.5).add(0.5));
   m.colorNode = sol.add(cielo).mul(0.95);
   // Deja pasar buena parte del sol: su sombra es una trama que el filtrado funde

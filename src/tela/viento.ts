@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, exp, length, max, mx_noise_vec3, pow, smoothstep, uniform, uniformArray, vec3 } from 'three/tsl';
+import { Fn, clamp, exp, float, floor, fract, int, length, max, mix, mx_noise_vec3, pow, smoothstep, uniform, uniformArray, vec3 } from 'three/tsl';
 
 export interface AjustesViento {
   /** Hacia dónde sopla, visto desde arriba: 0 = hacia la plaza, 90 = hacia la izquierda de la mujer. */
@@ -38,6 +38,14 @@ export const RATON_INICIAL: AjustesRaton = { influencia: 0.8, fuerza: 8 };
 
 export const MAX_FOCOS = 8;
 
+/** Bandas en que se reparte la música, y cuántos instantes pasados se recuerdan. */
+export const BANDAS = 8;
+export const INSTANTES = 40;
+/** Tiempo entre instantes, en segundos. */
+export const COMPAS = 0.05;
+/** Rapidez a la que un golpe de voz recorre la tela desde la costura, en m/s. */
+const RECORRIDO = 1.6;
+
 /** Vector unitario de una dirección y una inclinación en grados. */
 export function vectorDe(d: { direccion: number; inclinacion: number }, destino = new THREE.Vector3()) {
   const a = THREE.MathUtils.degToRad(d.direccion);
@@ -73,6 +81,16 @@ export class Viento {
   private uRaton = uniform(new THREE.Vector3());
   private uSoploRaton = uniform(0);
   private uCede = uniform(0);
+  // Espectro reciente: por instante, dos vec4 con las ocho bandas. La tela lo lleva escrito a lo largo.
+  private espectro = Array.from({ length: INSTANTES * 2 }, () => new THREE.Vector4(0.5, 0.5, 0.5, 0.5));
+  private uEspectro = uniformArray(this.espectro, 'vec4');
+  private uMusica = uniform(0);
+  private uBrillo = uniform(0.5);
+  /** Cuánto se ha despertado el aire: casi nada en reposo, 1 con los brazos alzados. */
+  animo = 1;
+  /** Fuerza media de la música, de 0 a 1. */
+  private pulso = 0.5;
+  private peso = 0;
   private tiempo = 0;
 
   /** `presencia` va de 0 a 1 y sube o baja despacio; `impulso` añade fuerza a los gestos rápidos. */
@@ -83,18 +101,37 @@ export class Viento {
     this.uCede.value = 0.75 * influencia * presencia; // la forma de alas nunca se apaga del todo
   }
 
+  /**
+   * La música manda en una parte del viento, `peso`, y el resto sigue como en los ajustes.
+   * `leer(banda, hace)` da la fuerza de una banda hace tantos segundos.
+   */
+  escuchar(peso: number, leer: (banda: number, hace: number) => number) {
+    this.peso = peso;
+    this.uMusica.value = peso;
+    let suma = 0;
+    for (let k = 0; k < INSTANTES; k++) {
+      for (let b = 0; b < BANDAS; b++) this.espectro[k * 2 + (b >> 2)].setComponent(b & 3, peso > 0 ? leer(b, k * COMPAS) : 0.5);
+    }
+    if (peso === 0) return;
+    for (let b = 0; b < BANDAS; b++) suma += leer(b, 0);
+    this.pulso = suma / BANDAS;
+    this.uBrillo.value = (leer(5, 0) + leer(6, 0) + leer(7, 0)) / 3;
+  }
+
   avanzar(dt: number) {
     const s = this.ajustes;
     this.tiempo += dt;
     const t = this.tiempo;
-    vectorDe(s, this.general).multiplyScalar(s.fuerza * Math.max(0, 1 + s.rafagas * onda(t)));
-    this.uAscendente.value = s.ascendente * (1 + s.rafagas * 0.5 * Math.sin(t * 1.31 + 2));
+    // En parte el conjunto respira con la música; el reparto por telas se hace en `en`
+    const vuelo = (0.1 + 0.9 * this.animo) * (1 + this.peso * 0.5 * (this.pulso - 0.5));
+    vectorDe(s, this.general).multiplyScalar(vuelo * s.fuerza * Math.max(0, 1 + s.rafagas * onda(t)));
+    this.uAscendente.value = vuelo * s.ascendente * (1 + s.rafagas * 0.5 * Math.sin(t * 1.31 + 2));
     this.uApertura.value = s.apertura;
     this.uTurbulencia.value = s.turbulencia;
     // La turbulencia viaja con el viento. Se acumula para que un cambio de dirección no la haga saltar.
     const arrastre = this.uArrastre.value;
     arrastre.addScaledVector(this.general, dt);
-    arrastre.y += (s.ascendente * 0.8 + 0.15) * dt;
+    arrastre.y += (this.uAscendente.value * 0.8 + 0.15) * dt;
 
     this.sobreElPelo.copy(this.general).multiplyScalar(0.25);
     this.sobreElPelo.y += this.uAscendente.value * 0.12;
@@ -103,14 +140,24 @@ export class Viento {
     for (let k = 0; k < MAX_FOCOS; k++) {
       const f = this.focos[k];
       if (!f) { this.focoSoplo[k].set(0, 0, 0, 2); continue; }
-      vectorDe(f, v).multiplyScalar(f.fuerza * Math.max(0, 1 + f.rafagas * onda(t + 7.3 * (k + 1))));
+      vectorDe(f, v).multiplyScalar(vuelo * f.fuerza * Math.max(0, 1 + f.rafagas * onda(t + 7.3 * (k + 1))));
       this.focoLugar[k].set(f.x, f.y, f.z, f.radio);
       this.focoSoplo[k].set(v.x, v.y, v.z, f.caida);
     }
   }
 
-  /** Nodo TSL con la velocidad del viento en `p`. */
-  readonly en = Fn(([p]: [THREE.Node<'vec3'>]) => {
+  /** Fuerza de una banda, de 0 a 1, tal como sonaba cuando salió de la costura. */
+  private enBanda = Fn(([banda, avance]: [THREE.Node<'float'>, THREE.Node<'float'>]) => {
+    const leer = (k: THREE.Node<'int'>, b: THREE.Node<'int'>) => (this.uEspectro.element(k.mul(2).add(b.div(4))) as unknown as { element(i: THREE.Node): THREE.Node<'float'> }).element(b.mod(4));
+    const t = clamp(avance.div(RECORRIDO * COMPAS), 0, INSTANTES - 1.001).toVar();
+    const k0 = int(floor(t)).toVar(), b0 = int(floor(banda)).toVar();
+    const b1 = b0.lessThan(BANDAS - 1).select(b0.add(1), b0).toVar();
+    const enInstante = (k: THREE.Node<'int'>) => mix(leer(k, b0), leer(k, b1), fract(banda));
+    return mix(enInstante(k0), enInstante(k0.add(1)), fract(t));
+  });
+
+  /** Nodo TSL con la velocidad del viento en `p`, para una tela movida por `banda` y a `avance` metros de su costura. */
+  readonly en = Fn(([p, banda, avance]: [THREE.Node<'vec3'>, THREE.Node<'float'>, THREE.Node<'float'>]) => {
     const radio = vec3(p.x, 0, p.z);
     const fuera = radio.div(max(length(radio), 0.15));
     const cerca = exp(length(radio).mul(-0.35)); // la corriente pierde fuerza al alejarse
@@ -126,6 +173,10 @@ export class Viento {
       total.addAssign(local);
       rapidez.addAssign(length(local).mul(0.5));
     }
+    // Cada tela recibe la fuerza de su banda, y la ola baja de la costura a la punta
+    const golpe = mix(float(1), this.enBanda(banda, avance).mul(1.7).add(0.25), this.uMusica).toVar();
+    total.mulAssign(golpe);
+    rapidez.mulAssign(golpe);
     // El ratón sopla desde su punto hacia fuera, en todas direcciones
     const desde = p.sub(this.uRaton);
     const l = length(desde);
@@ -136,6 +187,6 @@ export class Viento {
 
     const q = p.sub(this.uArrastre);
     const ruido = mx_noise_vec3(q.mul(1.1)).add(mx_noise_vec3(q.mul(2.7).add(17)).mul(0.5));
-    return total.add(ruido.mul(rapidez).mul(this.uTurbulencia));
+    return total.add(ruido.mul(rapidez).mul(this.uTurbulencia).mul(mix(float(1), this.uBrillo.mul(1.2).add(0.4), this.uMusica)));
   });
 }

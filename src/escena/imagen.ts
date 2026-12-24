@@ -7,10 +7,9 @@ import { film } from 'three/addons/tsl/display/FilmNode.js';
 /** Diámetro de la abertura en metros: unos 68 mm a f/4, como en la imagen trasera. */
 const ABERTURA = 0.016;
 const FOCO = new THREE.Vector3(0, 1.2, 0);
-const MUESTRAS = 22;
 
 /** Acabado de cámara: halo en los blancos, etalonaje cálido y un poco de grano. */
-export function crearImagen(renderer: THREE.WebGPURenderer, escena: THREE.Scene) {
+export function crearImagen(renderer: THREE.WebGPURenderer, escena: THREE.Scene, MUESTRAS: number) {
   const proceso = new THREE.RenderPipeline(renderer);
   let camara: THREE.Camera | null = null;
 
@@ -67,8 +66,8 @@ export function crearImagen(renderer: THREE.WebGPURenderer, escena: THREE.Scene)
       const c = salida.rgb.toVar();
       const brillo = dot(c, vec3(0.2126, 0.7152, 0.0722)).toVar();
       c.assign(mix(vec3(brillo), c, 1.12)); // algo más de color del que deja AgX
-      c.assign(mix(c, c.mul(c).mul(c.mul(-2).add(3)), 0.5)); // contraste en S
-      c.mulAssign(mix(vec3(0.985, 0.985, 1.015), vec3(1.02, 1.0, 0.955), smoothstep(0.1, 0.75, brillo))); // sombras neutras, luces cálidas
+      c.assign(mix(c, c.mul(c).mul(c.mul(-2).add(3)), 0.85)); // contraste en S
+      c.mulAssign(mix(vec3(1.0, 0.985, 0.985), vec3(1.01, 1.0, 0.98), smoothstep(0.1, 0.75, brillo))); // sombras neutras, luces cálidas
       const r = screenUV.sub(0.5).length();
       c.mulAssign(float(1).sub(smoothstep(0.45, 0.95, r).mul(0.25)));
       return vec4(c, 1);

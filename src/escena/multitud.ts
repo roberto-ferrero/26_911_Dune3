@@ -83,14 +83,14 @@ export function crearMultitud(densidad = 1) {
   let personas = 0;
   for (let z = p.inicioZ; z < fin;) {
     // La separación crece con la distancia al balcón, donde ya no se distinguen individuos
-    const paso = (1.35 + Math.max(0, z - 420) * 0.0011) / Math.sqrt(densidad);
+    const paso = (1.62 + Math.max(0, z - 420) * 0.0011) / Math.sqrt(densidad);
     z += paso;
     if (p.pasillosZ.some((c) => Math.abs(z - c) < p.pasilloAncho * 0.9)) continue;
     const ancho = semianchoPlaza(z) - 5;
     for (let x = -ancho; x <= ancho; x += paso) {
       if (Math.abs(Math.abs(x) - p.pasilloX) < p.pasilloAncho / 2) continue;
       if (rnd() < 0.05) continue;
-      const px = x + (rnd() - 0.5) * 0.85, pz = z + (rnd() - 0.5) * 0.85;
+      const px = x + (rnd() - 0.5) * 1.05, pz = z + (rnd() - 0.5) * 1.05;
       const clave = `${Math.floor(px / BLOQUE)},${Math.floor(pz / BLOQUE)}`;
       if (!bloques.has(clave)) bloques.set(clave, []);
       // Lejos cada figura engorda un poco para compensar que hay menos

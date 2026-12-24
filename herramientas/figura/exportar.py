@@ -30,7 +30,36 @@ def masc(f):
     x=np.clip((vuv[:,0]*W).astype(int),0,W-1); y=np.clip(((1-vuv[:,1])*H).astype(int),0,H-1); return im[y,x]
 A={k:masc(f'mpfb_{k}.jpg') for k in ['lips','face','fingernails','eyelids','ears','inside-mouth']}
 print({k:(v.min(),v.max(),v.mean()) for k,v in A.items()})
-np.savez('malla.npz',p=p,tri=tri,uv=vuv,**{k.replace('-','_'):v for k,v in A.items()},J=json.dumps({k:v.tolist() for k,v in J.items()}))
+# --- esqueleto reducido: a cada hueso del juego van los pesos de los huesos de MakeHuman que se mueven con él
+HUESOS=['cuerpo']+[b+l for l in ('.L','.R') for b in ('clavicle','upperarm01','upperarm02','lowerarm01','lowerarm02','wrist')]+['neck01','neck02','head']
+PADRES=[-1]+[0,1,2,3,4,5]+[0,7,8,9,10,11]+[0,13,14]
+def dueno(b):
+    while b and b.name not in HUESOS: b=b.parent
+    return HUESOS.index(b.name) if b else 0
+dueno_={g.index:dueno(r.data.bones.get(g.name)) for g in h.vertex_groups if g.name in r.data.bones}
+W=np.zeros((n,len(HUESOS)),np.float32)
+for v in me.vertices:
+    for g in v.groups:
+        if g.group in dueno_: W[v.index,dueno_[g.group]]+=g.weight
+W[W.sum(1)<1e-4,0]=1
+def marcos(B):
+    """Posición y giro de cada hueso, en los ejes de Three.js."""
+    C=np.array([[1,0,0],[0,0,1],[0,-1,0]]); pos=[[0,0,0]]; rot=[np.eye(3).tolist()]
+    for b in HUESOS[1:]:
+        pos.append((t(B[b].head)+[0,0,dz]).tolist()); m=np.array((r.matrix_world@B[b].matrix).to_3x3()); m/=np.linalg.norm(m,axis=0); rot.append((C@m).tolist())
+    return pos,rot
+posA,rotA=marcos(B)
+# --- la misma malla en la pose relajada, con la misma escala y el mismo origen
+bpy.ops.wm.open_mainfile(filepath=os.path.abspath('relajada.blend'))
+h=bpy.data.objects['Human']; r=bpy.data.objects['Human.rig']
+s=h.modifiers.new('sub','SUBSURF'); s.levels=1; s.render_levels=1
+e=h.evaluated_get(bpy.context.evaluated_depsgraph_get()); me=e.to_mesh(); assert len(me.vertices)==n
+q=np.empty(n*3,np.float32); me.vertices.foreach_get('co',q); q=q.reshape(-1,3); M=np.array(e.matrix_world); q=q@M[:3,:3].T+M[:3,3]
+q=(np.stack([q[:,0],q[:,2],-q[:,1]],1)-[0,y0,0])*esc+[0,0,dz]
+posB,rotB=marcos(r.pose.bones)
+pie=p[:,1]<.9; print('las piernas coinciden', abs(p-q)[pie&(abs(p[:,0])<.2)&(q[:,1]<.6)].max())
+E_=dict(huesos=HUESOS,padres=PADRES,alzada=dict(pos=posA,rot=rotA),relajada=dict(pos=posB,rot=rotB))
+np.savez('malla.npz',p=p,q=q,W=W,tri=tri,uv=vuv,**{k.replace('-','_'):v for k,v in A.items()},J=json.dumps({k:v.tolist() for k,v in J.items()}),E=json.dumps(E_))
 # cortes del cuerpo a cada altura
 br=np.abs(p[:,0])
 for y in np.arange(.02,1.72,.08):

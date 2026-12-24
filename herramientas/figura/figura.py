@@ -25,26 +25,45 @@ def apuntar(b,dirv,hasta=None):
 def torcer(b,ang):
     girar(b,Quaternion((P[b].tail-P[b].head).normalized(),math.radians(ang)))
 X=Vector((1,0,0))
-for b,a in [('spine03',-3),('spine02',-3),('spine01',-3),('neck01',-3),('neck02',-3),('head',-7)]:
-    girar(b,Quaternion(X,math.radians(a)))
-for s,S,codo,mun,man in [('.L',1,T(.29,-.02,.05),T(.24,.03,.08),T(.12,.04,.03)),('.R',-1,T(-.29,.0,.03),T(-.23,.07,.06),T(-.11,.07,.02))]:
-    girar('clavicle'+s,Quaternion(Vector((0,1,0)),math.radians(-7*S)))
-    apuntar('upperarm01'+s,codo,'upperarm02'+s)
-    torcer('upperarm02'+s,-25*S)
-    apuntar('lowerarm01'+s,mun,'lowerarm02'+s)
-    torcer('lowerarm01'+s,-45*S); torcer('lowerarm02'+s,-60*S)
-    apuntar('wrist'+s,man); torcer('wrist'+s,-20*S)
-    for k,(a,b_,c_) in {2:(6,14,8),3:(12,20,12),4:(18,24,14),5:(20,24,14)}.items():
-        for j,g in zip((1,2,3),(a,b_,c_)):
-            b=f'finger{k}-{j}{s}'; eje=P[b].x_axis if False else (P['finger5-1'+s].head-P['finger2-1'+s].head).normalized()
-            girar(b,Quaternion(eje,math.radians(S*g)))
-    apuntar('upperleg01'+s,Vector((-.035*S,-.0,-.45)),'upperleg02'+s)
-    apuntar('lowerleg01'+s,Vector((-.015*S,.03,-.42)),'lowerleg02'+s)
-bpy.ops.object.mode_set(mode='OBJECT')
+def posar(tronco,brazos,dedos):
+    for b in P: b.matrix_basis.identity()
+    upd()
+    for b,a in tronco: girar(b,Quaternion(X,math.radians(a)))
+    for (s,S),(clav,codo,mun,man,giros) in zip((('.L',1),('.R',-1)),brazos):
+        girar('clavicle'+s,Quaternion(Vector((0,1,0)),math.radians(clav*S)))
+        apuntar('upperarm01'+s,codo,'upperarm02'+s)
+        torcer('upperarm02'+s,giros[0]*S)
+        apuntar('lowerarm01'+s,mun,'lowerarm02'+s)
+        torcer('lowerarm01'+s,giros[1]*S); torcer('lowerarm02'+s,giros[2]*S)
+        apuntar('wrist'+s,man); torcer('wrist'+s,giros[3]*S)
+        for k,(a,b_,c_) in dedos.items():
+            for j,g in zip((1,2,3),(a,b_,c_)):
+                b=f'finger{k}-{j}{s}'; eje=(P['finger5-1'+s].head-P['finger2-1'+s].head).normalized()
+                girar(b,Quaternion(eje,math.radians(S*g)))
+        apuntar('upperleg01'+s,Vector((-.035*S,-.0,-.45)),'upperleg02'+s)
+        apuntar('lowerleg01'+s,Vector((-.015*S,.03,-.42)),'lowerleg02'+s)
 def mano(s,S):
     w=P['wrist'+s].head; f=[P[f'finger{k}-1{s}'].head for k in range(1,6)]
     n=(f[1]-w).cross(f[4]-w).normalized()*S
     return n
-print('normal palma L',mano('.L',1),'R',mano('.R',-1))
+def guardar(archivo):
+    bpy.ops.object.mode_set(mode='OBJECT')
+    print(archivo,'normal palma L',mano('.L',1),'R',mano('.R',-1))
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(archivo))
+    bpy.ops.object.mode_set(mode='POSE')
 h['fin']=1
-bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath('figura.blend'))
+# Pose alzada: brazos extendidos con las palmas arriba y la mirada en alto
+TRONCO=[('spine03',-3),('spine02',-3),('spine01',-3)]
+posar(TRONCO+[('neck01',-3),('neck02',-3),('head',-7)],
+    [(-7,T(.29,-.02,.05),T(.24,.03,.08),T(.12,.04,.03),(-25,-45,-60,-20)),(-7,T(-.29,.0,.03),T(-.23,.07,.06),T(-.11,.07,.02),(-25,-45,-60,-20))],
+    {2:(6,14,8),3:(12,20,12),4:(18,24,14),5:(20,24,14)})
+guardar('figura.blend')
+# Pose relajada: brazos caídos, manos sueltas, cabeza algo baja y ojos cerrados. El tronco no cambia: ahí nace la falda
+bpy.ops.object.mode_set(mode='OBJECT')
+for lado in ('left','right'):
+    TargetService.load_target(h,os.environ['MPFB']+f'/data/targets/expression/units/caucasian/eye-{lado}-closure.target.gz',weight=1.0,name=f'cierre-{lado}')
+bpy.ops.object.mode_set(mode='POSE')
+posar(TRONCO+[('neck01',4),('neck02',5),('head',12)],
+    [(2,T(.115,-.27,-.015),T(.055,-.235,.045),T(.0,-.12,.03),(0,-10,-10,0)),(2,T(-.115,-.27,-.01),T(-.06,-.235,.05),T(.0,-.12,.035),(0,-10,-10,0))],
+    {2:(14,20,12),3:(20,26,16),4:(24,30,18),5:(26,30,18)})
+guardar('relajada.blend')

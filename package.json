@@ -10,8 +10,11 @@
     "build:archivo": "tsc --noEmit && vite build --mode archivo",
     "preview": "vite preview"
   },
-  "dependencies": { "three": "0.188.0" },
+  "dependencies": {
+    "three": "0.188.0"
+  },
   "devDependencies": {
+    "@fontsource/marcellus": "5.3.1",
     "@types/three": "0.188.0",
     "typescript": "7.1.2",
     "vite": "8.4.6",

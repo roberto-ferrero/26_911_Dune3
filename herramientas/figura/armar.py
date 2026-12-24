@@ -67,6 +67,18 @@ for S,l in ((1,'L'),(-1,'R')):
     arr+=m*peso*(np.maximum(0,np.sin(fase))**2-.3)*.0026
 pv=pv+nv*(.0055+arr)[:,None]
 print('piel',len(ps),len(ts),'vestido',len(pv),len(tv))
+# --- pose relajada y pesos de cada hueso. El vestido conserva su distancia a la piel y gira con ella
+E_=json.loads(str(Z['E'])); q_piel=Z['q'].astype(np.float64); W=Z['W'].astype(np.float64)
+Rh=np.array([np.array(b)@np.array(a).T for a,b in zip(E_['alzada']['rot'],E_['relajada']['rot'])])
+def relajar(u,extra):
+    U,_,V=np.linalg.svd(np.einsum('nb,bij->nij',W[u],Rh)); return q_piel[u]+np.einsum('nij,nj->ni',U@V,extra)
+psB=q_piel[us]; pvB=relajar(uv,pv-p[uv])
+# en la axila la manga se aplasta contra el cuerpo: se alisa solo lo que se ha movido
+axila=np.clip(1-np.linalg.norm(pv-np.stack([np.sign(pv[:,0])*.165,np.full(len(pv),1.33),np.full(len(pv),-.02)],1),axis=1)/.1,0,1)[:,None]**.5
+pvB=pvB*(1-axila)+suavizar(pvB,tv,30)*axila
+def pesos(u):
+    w=W[u]; k=np.argsort(-w,1)[:,:4]; v=np.take_along_axis(w,k,1); v/=v.sum(1,keepdims=True); b=np.round(v*255).astype(int); b[:,0]+=255-b.sum(1); return k.astype('u1'),b.astype('u1')
+hP,wP=pesos(us); hV,wV=pesos(uv)
 # --- pelo
 idx=np.where((pelo>.6))[0]; F=tri[np.isin(tri,idx).all(1)]
 ar=np.linalg.norm(np.cross(p[F[:,1]]-p[F[:,0]],p[F[:,2]]-p[F[:,0]]),axis=1); 
@@ -121,12 +133,13 @@ KP=cKDTree(PX.reshape(-1,3)); cu=np.array(KP.query_ball_point((PX+fu*.013).resha
 oc=1-np.clip(cu/np.percentile(cu,92),0,1); oc=(oc+np.roll(oc,1,1)+np.roll(oc,-1,1))/3; print('oclusion',np.percentile(oc,[5,50,95]).round(2))
 az=rng.random(G)[cl[:10000]]
 # --- archivo
-lo=np.array([-1.,.9,-.6]); hi=np.array([1.,1.9,.6]); Q=lambda x:np.clip(np.round((x-lo)/(hi-lo)*65535),0,65535).astype('<u2')
-partes=[('pielPos',Q(ps)),('pielAt',np.round(at*255).astype('u1')),('pielIdx',ts.astype('<u4')),('vestidoPos',Q(pv)),('vestidoIdx',tv.astype('<u4')),('peloPos',Q(PX)),('peloLuz',np.round(oc*255).astype('u1')),('peloMechon',np.round(az*255).astype('u1'))]
-cab={'lo':lo.tolist(),'hi':hi.tolist(),'hebras':PX.shape[0],'nudos':PX.shape[1],'partes':[]}; cuerpo=b''
+redondear=lambda x: {k:redondear(v) for k,v in x.items()} if isinstance(x,dict) else [redondear(v) for v in x] if isinstance(x,list) else round(x,6) if isinstance(x,float) else x
+lo=np.array([-1.,.6,-.6]); hi=np.array([1.,1.9,.6]); Q=lambda x:np.clip(np.round((x-lo)/(hi-lo)*65535),0,65535).astype('<u2')
+partes=[('pielPos',Q(ps)),('pielAt',np.round(at*255).astype('u1')),('pielRelajada',Q(psB)),('pielHueso',hP),('pielPeso',wP),('pielIdx',ts.astype('<u4')),('vestidoPos',Q(pv)),('vestidoRelajada',Q(pvB)),('vestidoHueso',hV),('vestidoPeso',wV),('vestidoIdx',tv.astype('<u4')),('peloPos',Q(PX)),('peloLuz',np.round(oc*255).astype('u1')),('peloMechon',np.round(az*255).astype('u1'))]
+cab={'lo':lo.tolist(),'hi':hi.tolist(),'hebras':PX.shape[0],'nudos':PX.shape[1],'esqueleto':redondear(E_),'partes':[]}; cuerpo=b''
 for k,x in partes:
     b_=x.tobytes(); b_+=b'\0'*(-len(b_)%4); cab['partes'].append([k,x.dtype.str[1:],len(cuerpo),x.size]); cuerpo+=b_
 j=json.dumps(cab).encode(); j+=b' '*(-len(j)%4)
 g=gzip.compress(len(j).to_bytes(4,'little')+j+cuerpo,9,mtime=0); open('figura.bin.gz','wb').write(g); print('MB',len(g)/1e6)
-np.savez('armado.npz',ps=ps,ts=ts,at=at,pv=pv,tv=tv,P=P)
+np.savez('armado.npz',psB=psB,pvB=pvB,ps=ps,ts=ts,at=at,pv=pv,tv=tv,P=P)
 json.dump({k:np.round(v,4).tolist() for k,v in J.items()},open('puntos.json','w'))

@@ -6,3 +6,6 @@ dist/
 referencias-local/*
 !referencias-local/LEEME.md
 __pycache__/
+# Grabaciones con derechos: solo para uso local
+musica-local/*
+!musica-local/LEEME.md

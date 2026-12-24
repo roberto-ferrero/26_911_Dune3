@@ -1,14 +1,17 @@
 import * as THREE from 'three/webgpu';
 import url from './figura.bin?url';
+import { leerRecurso } from '../recursos';
+import type { Esqueleto } from './pose';
 
 /** Mallas de la mujer, generadas en Blender con herramientas/figura. */
 export interface Figura {
   piel: THREE.BufferGeometry;
   vestido: THREE.BufferGeometry;
   pelo: THREE.BufferGeometry;
+  esqueleto: Esqueleto;
 }
 
-/** Puntos del cuerpo ya en pose, en metros. Salen de puntos.json. */
+/** Puntos del cuerpo con los brazos alzados, en metros. Salen de puntos.json. */
 export const CUERPO = {
   hombro: { izq: [0.163, 1.371, -0.029], der: [-0.163, 1.371, -0.029] },
   codo: { izq: [0.412, 1.354, 0.014], der: [-0.415, 1.371, -0.003] },
@@ -20,16 +23,7 @@ export const CUERPO = {
 } as const;
 
 async function descomprimir(): Promise<ArrayBuffer> {
-  let datos: Uint8Array<ArrayBuffer>;
-  if (url.startsWith('data:')) {
-    // En el HTML de un solo archivo va incrustada, y algunas páginas no dejan usar fetch con data:
-    const texto = atob(url.slice(url.indexOf(',') + 1));
-    datos = Uint8Array.from(texto, (c) => c.charCodeAt(0));
-  } else {
-    const r = await fetch(url);
-    if (!r.ok) throw new Error(`No se ha podido cargar la figura (${r.status})`);
-    datos = new Uint8Array(await r.arrayBuffer());
-  }
+  const datos = await leerRecurso(url);
   // Algunos servidores entregan el gzip ya descomprimido
   if (datos[0] !== 0x1f || datos[1] !== 0x8b) return datos.buffer;
   return new Response(new Blob([datos]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
@@ -39,7 +33,7 @@ export async function cargarFigura(): Promise<Figura> {
   const b = await descomprimir();
   const largo = new DataView(b).getUint32(0, true);
   const cab = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, largo))) as {
-    lo: number[]; hi: number[]; hebras: number; nudos: number; partes: [string, 'u1' | 'u2' | 'u4', number, number][];
+    lo: number[]; hi: number[]; hebras: number; nudos: number; esqueleto: Esqueleto; partes: [string, 'u1' | 'u2' | 'u4', number, number][];
   };
   const parte = (nombre: string) => {
     const [, tipo, desde, n] = cab.partes.find((p) => p[0] === nombre)!;
@@ -50,16 +44,24 @@ export async function cargarFigura(): Promise<Figura> {
     const q = parte(nombre);
     return Float32Array.from(q, (x, i) => cab.lo[i % 3] + (x / 65535) * (cab.hi[i % 3] - cab.lo[i % 3]));
   };
-  const malla = (pos: string, idx: string) => {
+  /** Una malla con sus dos poses: `position` es la de brazos alzados. */
+  const malla = (nombre: string) => {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(posiciones(pos), 3));
-    g.setIndex(new THREE.BufferAttribute(parte(idx), 1));
+    g.setIndex(new THREE.BufferAttribute(parte(`${nombre}Idx`), 1));
+    g.setAttribute('position', new THREE.BufferAttribute(posiciones(`${nombre}Relajada`), 3));
     g.computeVertexNormals();
+    g.setAttribute('relajada', g.attributes.position);
+    g.setAttribute('relajadaNormal', g.attributes.normal);
+    g.deleteAttribute('normal');
+    g.setAttribute('position', new THREE.BufferAttribute(posiciones(`${nombre}Pos`), 3));
+    g.computeVertexNormals();
+    g.setAttribute('hueso', new THREE.BufferAttribute(Uint32Array.from(parte(`${nombre}Hueso`)), 4));
+    g.setAttribute('peso', new THREE.BufferAttribute(parte(`${nombre}Peso`), 4, true));
     return g;
   };
-  const piel = malla('pielPos', 'pielIdx');
+  const piel = malla('piel');
   piel.setAttribute('zonas', new THREE.BufferAttribute(parte('pielAt'), 4, true));
-  return { piel, vestido: malla('vestidoPos', 'vestidoIdx'), pelo: cintas(posiciones('peloPos'), parte('peloLuz'), parte('peloMechon'), cab.hebras, cab.nudos) };
+  return { piel, vestido: malla('vestido'), esqueleto: cab.esqueleto, pelo: cintas(posiciones('peloPos'), parte('peloLuz'), parte('peloMechon'), cab.hebras, cab.nudos) };
 }
 
 /** Cada hebra es una cinta de dos vértices por nudo; el sombreador la gira hacia la cámara. */

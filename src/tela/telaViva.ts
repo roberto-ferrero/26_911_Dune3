@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import type { Pose } from '../escena/pose';
 import { escribirActual, leerActual, type Ajuste } from './ajustes';
 import { crearGasa, crearRaso } from './gasa';
 import { unaTira, vestuario } from './parches';
@@ -24,7 +25,7 @@ export class TelaViva {
   private transcurrido = 0;
   private medidas: Medidas = { fps: 0, tela: null, dibujo: null, particulas: 0 };
 
-  constructor(private renderer: THREE.WebGPURenderer) {
+  constructor(private renderer: THREE.WebGPURenderer, private mujer: { pose: Pose; mallas: THREE.BufferGeometry[] }, private hilos = 1) {
     this.reloj = new THREE.GPUTimer(renderer);
     this.grupo.name = 'tela-viva';
     this.aplicar(leerActual(), false);
@@ -38,7 +39,7 @@ export class TelaViva {
       (m.material as THREE.Material).dispose();
     }
     if (this.mallas.length) this.sim.liberar();
-    this.sim = new SimuladorTela(completo ? vestuario() : unaTira(), this.viento, this.ajustesTela);
+    this.sim = new SimuladorTela(completo ? vestuario(this.hilos) : unaTira(), this.viento, this.ajustesTela, this.mujer);
     const luz = { haciaSol: this.haciaSol };
     const { gasa, raso } = this.sim.geometrias;
     this.mallas = [new THREE.Mesh(gasa, crearGasa(this.sim, luz))];
