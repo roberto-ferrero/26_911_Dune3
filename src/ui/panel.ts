@@ -33,10 +33,10 @@ const PLANTILLA = `
     <h2>Encuadres</h2>
     <ol class="lista fijos"></ol>
     <ol class="lista propios"></ol>
-    <form class="guardar">
+    <div class="guardar">
       <input name="nombre" aria-label="Nombre del encuadre" placeholder="Nombre del encuadre" maxlength="60" autocomplete="off">
-      <button>Guardar</button>
-    </form>
+      <button type="button" data-a="guardar">Guardar</button>
+    </div>
     <p class="fila">
       <button type="button" data-a="exportar">Exportar</button>
       <button type="button" data-a="importar">Importar</button>
@@ -153,16 +153,17 @@ export function crearPanel(o: Opciones) {
     rango('opacidad').disabled = !url;
   }
 
-  $('.guardar').addEventListener('submit', (ev) => {
-    ev.preventDefault();
-    const campo = (ev.target as HTMLFormElement).elements.namedItem('nombre') as HTMLInputElement;
+  // Sin <form>: los marcos aislados pueden bloquear el envío de formularios.
+  const campo = $<HTMLInputElement>('[name="nombre"]');
+  campo.addEventListener('keydown', (e) => { if (e.key === 'Enter') guardar(); });
+  function guardar() {
     const e = control.actual(campo.value.trim() || `Encuadre ${propios.length + 1}`);
     propios.push(e);
     campo.value = '';
     campo.blur();
     elegido = e.id;
     persistir(`«${e.nombre}» guardado en este navegador.`);
-  });
+  }
 
   async function descargar(data: Blob, filename: string) {
     try {
@@ -193,6 +194,7 @@ export function crearPanel(o: Opciones) {
   }
 
   const acciones: Record<string, () => void> = {
+    guardar,
     exportar() {
       if (!propios.length) { estado.textContent = 'Todavía no hay encuadres guardados.'; return; }
       void descargar(new Blob([JSON.stringify(propios, null, 2)], { type: 'application/json' }), 'encuadres.json');
