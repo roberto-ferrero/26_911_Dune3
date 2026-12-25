@@ -3,9 +3,14 @@ from mathutils import Vector, Matrix, Quaternion
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.preferences.addon_enable(module='bl_ext.user_default.mpfb')
 from bl_ext.user_default.mpfb.services.humanservice import HumanService
-from bl_ext.user_default.mpfb.services.targetservice import TargetService
-d=dict(gender=0.0,age=0.52,muscle=0.45,weight=0.40,proportions=0.85,height=0.62,cupsize=0.42,firmness=0.7,race=dict(asian=0.2,caucasian=0.6,african=0.2))
-h=HumanService.create_human(macro_detail_dict=d, feet_on_ground=True)
+sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
+from rasgos import MACRO, aplicar_rasgos, cargar
+h=HumanService.create_human(macro_detail_dict=MACRO, feet_on_ground=True)
+aplicar_rasgos(h)
+# Gestos de la cara, a cero: exportar.py mide lo que mueve cada uno
+U='expression/units/caucasian/'
+for lado in ('left','right'): cargar(h,U+f'eye-{lado}-closure',0,f'cierre-{lado}')
+cargar(h,U+'mouth-open',0,'boca')
 r=HumanService.add_builtin_rig(h,'default')
 bpy.context.view_layer.update()
 zs=[ (h.matrix_world@Vector(v.co)).z for v in h.data.shape_keys.key_blocks[0].data][:13380]
@@ -58,11 +63,7 @@ posar(TRONCO+[('neck01',-3),('neck02',-3),('head',-7)],
     [(-7,T(.29,-.02,.05),T(.24,.03,.08),T(.12,.04,.03),(-25,-45,-60,-20)),(-7,T(-.29,.0,.03),T(-.23,.07,.06),T(-.11,.07,.02),(-25,-45,-60,-20))],
     {2:(6,14,8),3:(12,20,12),4:(18,24,14),5:(20,24,14)})
 guardar('figura.blend')
-# Pose relajada: brazos caídos, manos sueltas, cabeza algo baja y ojos cerrados. El tronco no cambia: ahí nace la falda
-bpy.ops.object.mode_set(mode='OBJECT')
-for lado in ('left','right'):
-    TargetService.load_target(h,os.environ['MPFB']+f'/data/targets/expression/units/caucasian/eye-{lado}-closure.target.gz',weight=1.0,name=f'cierre-{lado}')
-bpy.ops.object.mode_set(mode='POSE')
+# Pose relajada: brazos caídos, manos sueltas y cabeza algo baja. El tronco no cambia: ahí nace la falda
 posar(TRONCO+[('neck01',4),('neck02',5),('head',12)],
     [(2,T(.115,-.27,-.015),T(.055,-.235,.045),T(.0,-.12,.03),(0,-10,-10,0)),(2,T(-.115,-.27,-.01),T(-.06,-.235,.05),T(.0,-.12,.035),(0,-10,-10,0))],
     {2:(14,20,12),3:(20,26,16),4:(24,30,18),5:(26,30,18)})

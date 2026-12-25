@@ -65,8 +65,8 @@ export class Viento {
   readonly raton: AjustesRaton = { ...RATON_INICIAL };
   readonly focos: Foco[] = [];
 
-  /** Soplo aproximado a la altura de la melena, para mecer las puntas. */
-  readonly sobreElPelo = new THREE.Vector3();
+  /** Soplo aproximado sobre los brazos, en m/s: los mece un poco. */
+  readonly enElCuerpo = new THREE.Vector3();
 
   private general = new THREE.Vector3();
   private uGeneral = uniform(this.general);
@@ -133,8 +133,8 @@ export class Viento {
     arrastre.addScaledVector(this.general, dt);
     arrastre.y += (this.uAscendente.value * 0.8 + 0.15) * dt;
 
-    this.sobreElPelo.copy(this.general).multiplyScalar(0.25);
-    this.sobreElPelo.y += this.uAscendente.value * 0.12;
+    this.enElCuerpo.copy(this.general);
+    this.enElCuerpo.y += this.uAscendente.value * 0.35;
 
     const v = new THREE.Vector3();
     for (let k = 0; k < MAX_FOCOS; k++) {

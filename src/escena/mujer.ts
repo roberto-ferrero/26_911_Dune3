@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, abs, attribute, cameraPosition, clamp, cross, dot, float, length, max, mix, mx_fractal_noise_float, mx_noise_float, normalize,
-  normalGeometry, normalView, positionGeometry, positionLocal, positionWorld, pow, select, sin, smoothstep, sqrt, step, time, transformNormalToView, uniform, varying, vec2, vec3, vec4,
+  normalGeometry, normalView, positionGeometry, positionLocal, positionWorld, pow, select, smoothstep, sqrt, step, transformNormalToView, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
-import { CUERPO, cargarFigura } from './figura';
+import { melenaQuieta } from '../tela/melena';
+import { CUERPO, cargarFigura, type Figura } from './figura';
 import { mat } from './materiales';
 import { Pose } from './pose';
 
@@ -39,39 +40,60 @@ const relieve = (cuerpo: ReturnType<Pose['nodos']>, altura: (p: THREE.Node<'vec3
 })();
 
 function materialPiel(haciaSol: THREE.UniformNode<'vec3', THREE.Vector3>, pose: Pose) {
-  const m = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.52, clearcoat: 0.12, clearcoatRoughness: 0.5 });
-  const zonas = attribute<'vec4'>('zonas', 'vec4'); // labios, uñas, párpados, pelo
+  const m = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.5, clearcoat: 0.2, clearcoatRoughness: 0.34, sheen: 0.35, sheenRoughness: 0.55, sheenColor: new THREE.Color(0.75, 0.5, 0.4) });
+  const zonas = attribute<'vec4'>('zonas', 'vec4'); // labios, uñas, párpados, cuero cabelludo
+  const cielo = attribute<'float'>('cielo', 'float'); // cuánto se abre cada punto al exterior
   const p = positionGeometry;
-  const cuerpo = pose.nodos();
+  const cuerpo = pose.nodos(true);
   m.positionNode = cuerpo.posicion;
-  const manchas = mx_fractal_noise_float(p.mul(38), 3).mul(0.5).add(0.5);
-  const poro = mx_noise_float(p.mul(900));
-  const base = mix(vec3(0.47, 0.285, 0.195), vec3(0.56, 0.35, 0.25), manchas);
-  // Más sangre en mejillas, nariz, nudillos y yemas
-  const mejilla = smoothstep(0.035, 0.0, length(vec3(abs(p.x).sub(0.043), p.y.sub(1.588), p.z.sub(0.02)))).mul(0.22);
-  const dedos = smoothstep(0.68, 0.76, abs(p.x)).mul(0.22);
-  let c: THREE.Node<'vec3'> = mix(base, vec3(0.56, 0.21, 0.15), max(mejilla, dedos));
-  c = mix(c, vec3(0.40, 0.13, 0.11), zonas.x.mul(0.85));
-  c = mix(c, vec3(0.62, 0.38, 0.31), zonas.y.mul(0.7));
-  c = mix(c, vec3(0.30, 0.15, 0.11), zonas.z.mul(0.45));
-  c = mix(c, vec3(0.022, 0.012, 0.008), smoothstep(0.1, 0.8, zonas.w));
-  // Cejas: un arco dibujado pelo a pelo sobre el ojo
-  const xc = abs(p.x), ejeCabeza = vec3(0, 0.9085, -0.4178);
-  const alto = dot(p, ejeCabeza).sub(dot(vec3(0, 1.6168, 0.0039), ejeCabeza));
-  const arco = float(0.0215).add(sin(smoothstep(0.008, 0.05, xc).mul(2.4)).mul(0.0048));
-  const grosor = float(0.0035).mul(smoothstep(0.006, 0.018, xc)).mul(smoothstep(0.054, 0.03, xc)).max(0.0003);
-  const pelillo = mx_noise_float(vec2(xc.mul(1500).add(alto.mul(900)), alto.mul(260))).mul(0.6).add(0.95);
-  const ceja = smoothstep(1.25, 0.35, abs(alto.sub(arco)).div(grosor)).mul(smoothstep(0.008, 0.013, xc)).mul(smoothstep(0.052, 0.045, xc)).mul(step(-0.03, p.z)).mul(pelillo);
-  c = mix(c, vec3(0.045, 0.024, 0.016), ceja.clamp(0, 0.85));
-  m.colorNode = c.mul(poro.mul(0.05).add(1));
-  m.roughnessNode = float(0.52).sub(zonas.x.mul(0.14)).sub(zonas.y.mul(0.2)).add(zonas.w.mul(0.48));
-  m.clearcoatNode = zonas.w.oneMinus().mul(0.12);
-  m.specularIntensityNode = zonas.w.mul(-0.9).add(1);
-  m.normalNode = relieve(cuerpo, (q) => mx_noise_float(q.mul(1100)).mul(0.00003).add(mx_noise_float(q.mul(260)).mul(0.00007)), 0.0004);
-  // La luz que se difunde bajo la piel tiñe de rojo el borde de la sombra
+  const mancha = (x: number, y: number, z: number, r: number) => smoothstep(r, 0, length(vec3(abs(p.x).sub(x), p.y.sub(y), p.z.sub(z))));
+  const rostro = smoothstep(1.50, 1.54, p.y).mul(smoothstep(-0.06, -0.01, p.z));
+
+  // Tono: manchas grandes y pequeñas, nunca uniforme
+  const nubes = mx_fractal_noise_float(p.mul(27), 3).mul(0.5).add(0.5);
+  const moteado = mx_fractal_noise_float(p.mul(170).add(5), 2).mul(0.5).add(0.5);
+  let c: THREE.Node<'vec3'> = mix(vec3(0.47, 0.285, 0.198), vec3(0.575, 0.37, 0.27), nubes.mul(0.65).add(moteado.mul(0.35)));
+  // Sangre bajo la piel en mejillas, nariz, orejas, barbilla, nudillos y yemas; frente más amarilla
+  const sangre = mancha(0.044, 1.578, 0.028, 0.036).mul(0.27).add(mancha(0, 1.572, 0.062, 0.02).mul(0.4)).add(mancha(0, 1.513, 0.045, 0.022).mul(0.2))
+    .add(mancha(0.075, 1.59, -0.045, 0.04).mul(0.35)).add(smoothstep(0.69, 0.76, abs(p.x)).mul(0.3)).mul(moteado.mul(0.8).add(0.6));
+  c = mix(c, vec3(0.56, 0.2, 0.14), sangre.clamp(0, 0.6));
+  c = mix(c, vec3(0.56, 0.385, 0.25), mancha(0, 1.672, 0.02, 0.05).mul(0.45));
+  // Ojeras y nacimiento de los ojos, más fríos
+  c = mix(c, vec3(0.38, 0.215, 0.175), mancha(0.026, 1.600, 0.016, 0.017).mul(0.4).mul(rostro));
+  // Pecas y lunares muy tenues
+  const peca = smoothstep(0.52, 0.75, mx_noise_float(p.mul(430))).mul(smoothstep(0.075, 0.03, length(vec3(p.x, p.y.sub(1.587), p.z.sub(0.035)))));
+  c = mix(c, vec3(0.30, 0.155, 0.09), peca.mul(0.3));
+  // Labios: más oscuros en la línea donde se juntan, con estrías verticales
+  const estrias = mx_noise_float(vec3(p.x.mul(1500), p.y.mul(190), p.z.mul(190))).mul(0.5).add(0.5);
+  const labio = zonas.x.mul(moteado.mul(0.15).add(0.85));
+  c = mix(c, mix(vec3(0.38, 0.115, 0.095), vec3(0.50, 0.185, 0.155), estrias.mul(cielo)), labio.mul(0.86));
+  c = mix(c, vec3(0.64, 0.41, 0.34), zonas.y.mul(0.7));
+  // Sombra tostada en el párpado, y la raíz de las pestañas
+  c = mix(c, vec3(0.255, 0.125, 0.09), zonas.z.mul(0.5));
+  // Cuero cabelludo: solo se entrevé entre las hebras
+  c = mix(c, vec3(0.05, 0.028, 0.02), smoothstep(0.25, 1, zonas.w).mul(mx_noise_float(p.mul(310)).mul(0.25).add(0.7)));
+  // Los huecos no se ven negros: la luz que rebota dentro de la piel los tiñe de rojo
+  const hueco = cielo.oneMinus();
+  c = c.mul(mix(vec3(1), vec3(0.62, 0.36, 0.3), hueco.mul(0.85)));
+  m.colorNode = c.mul(mx_noise_float(p.mul(900)).mul(0.07).add(1));
+  m.aoNode = cielo.mul(0.85).add(0.15);
+
+  // Más brillo en frente, nariz, párpados y labios; mate en las mejillas
+  const grasa = mancha(0, 1.655, 0.045, 0.045).add(mancha(0, 1.59, 0.06, 0.028)).add(mancha(0, 1.51, 0.045, 0.018)).clamp(0, 1);
+  m.roughnessNode = float(0.56).sub(grasa.mul(0.12)).sub(zonas.x.mul(0.2)).sub(zonas.y.mul(0.24)).add(moteado.sub(0.5).mul(0.12)).add(zonas.w.mul(0.4));
+  m.clearcoatNode = zonas.w.oneMinus().mul(grasa.mul(0.25).add(zonas.x.mul(0.5)).add(0.1)).mul(cielo);
+  m.specularIntensityNode = zonas.w.mul(-0.9).add(1).mul(cielo);
+  // Poros, arrugas finas y el relieve suave que rompe el brillo liso del plástico
+  m.normalNode = relieve(cuerpo, (q) => {
+    const poros = mx_noise_float(q.mul(1250)).mul(0.000045);
+    const fino = mx_noise_float(q.mul(420)).mul(0.00007);
+    const ancho = mx_noise_float(q.mul(95)).mul(0.00022);
+    return poros.add(fino).add(ancho).add(mx_noise_float(vec3(q.x.mul(1500), q.y.mul(190), q.z.mul(190))).mul(zonas.x).mul(0.00016));
+  }, 0.0003);
+  // La luz se difunde bajo la piel: el rojo llega más lejos y tiñe el borde de la sombra
   const nl = dot(normalView, haciaSol.transformDirection(THREE.TSL.cameraViewMatrix));
-  const borde = smoothstep(-0.35, 0.05, nl).mul(smoothstep(0.5, 0.0, nl));
-  m.emissiveNode = c.mul(vec3(0.28, 0.06, 0.025)).mul(borde).mul(zonas.w.oneMinus());
+  const difusa = (ancho: number) => max(nl.add(ancho).div((1 + ancho) * (1 + ancho)), 0).sub(max(nl, 0)).max(0);
+  m.emissiveNode = c.mul(vec3(difusa(0.45), difusa(0.18), difusa(0.1))).mul(0.85).mul(cielo).mul(zonas.w.oneMinus());
   return m;
 }
 
@@ -108,82 +130,120 @@ function materialCorpino(haciaSol: THREE.UniformNode<'vec3', THREE.Vector3>, pos
   return m;
 }
 
-function materialPelo(haciaSol: THREE.UniformNode<'vec3', THREE.Vector3>, soplo: THREE.UniformNode<'vec3', THREE.Vector3>, pose: Pose) {
+type Hebra = { posicion: THREE.Node<'vec3'>; tangente: THREE.Node<'vec3'> };
+
+/** Cinta que mira siempre a la cámara. `grueso` va en metros; de lejos nunca baja de `minimo` por metro de distancia. */
+function cinta3d(m: THREE.NodeMaterial, hebra: Hebra, grueso: THREE.Node<'float'>, minimo: number) {
+  const h = attribute<'vec4'>('hebra', 'vec4');
+  const punto = hebra.posicion.toVar();
+  const vista = cameraPosition.sub(punto);
+  const lado = normalize(cross(hebra.tangente, vista));
+  m.positionNode = Fn(() => punto.add(lado.mul(h.x).mul(max(grueso, length(vista).mul(minimo)))))();
+}
+
+function materialPelo(haciaSol: THREE.UniformNode<'vec3', THREE.Vector3>, pose: Pose, hebra: Hebra) {
   const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 1 });
   const h = attribute<'vec4'>('hebra', 'vec4');
-  // Las raíces siguen a la cabeza y las puntas descansan en la espalda
-  const cabeza = pose.nodoCabeza();
-  const sigue = smoothstep(1.3, 1.56, positionGeometry.y);
-  const tangente = attribute<'vec3'>('tangente', 'vec3');
-  const t = normalize(mix(tangente, cabeza.mul(vec4(tangente, 0)).xyz, sigue));
-  const centro = mix(positionGeometry, cabeza.mul(vec4(positionGeometry, 1)).xyz, sigue);
-  // Las puntas se mecen con el viento
-  const vaiven = sin(time.mul(1.7).add(h.z.mul(2.2)).add(centro.y.mul(9))).mul(0.5).add(sin(time.mul(2.9).add(centro.x.mul(20))).mul(0.3));
-  const mecido = centro.add(soplo.mul(vaiven.add(0.7)).mul(h.y.pow(2.2)).mul(0.012));
-  const vista = cameraPosition.sub(mecido);
-  const lado = normalize(cross(t, vista));
-  const grueso = float(0.00042).mul(h.y.mul(0.65).oneMinus()).mul(h.z.mul(0.7).add(0.65));
+  const cuerpo = attribute<'vec2'>('guia', 'vec2').y;
   // De lejos, una hebra nunca baja de medio píxel: así no parpadea
-  const minimo = length(vista).mul(0.00011);
-  m.positionNode = mecido.add(lado.mul(h.x).mul(max(grueso, minimo)));
-  const tv = varying(t), hv = varying(h);
-  const color = mix(vec3(0.012, 0.0075, 0.0062), vec3(0.042, 0.025, 0.018), hv.z.mul(0.7).add(hv.y.mul(0.3)));
-  // Brillo de Kajiya-Kay: dos reflejos a lo largo de la hebra
+  cinta3d(m, hebra, float(0.00026).mul(cuerpo).mul(smoothstep(0.5, 1, h.y).mul(0.7).oneMinus()).mul(h.z.mul(0.6).add(0.7)), 0.0001);
+  const tv = varying(hebra.tangente), hv = varying(h), a = pose.nodoHueso('head');
+  // Castaño muy oscuro, con puntas algo más claras y cada mechón de un tono
+  const color = mix(vec3(0.006, 0.0036, 0.0029), vec3(0.021, 0.0118, 0.0078), hv.z.mul(0.6).add(hv.y.mul(hv.y).mul(0.4)));
   const l = haciaSol, vis = normalize(cameraPosition.sub(positionWorld)), T = normalize(tv);
-  const medio = normalize(l.add(vis));
-  const senoTL = sqrt(max(dot(T, l).pow(2).oneMinus(), 0));
-  const th = dot(T, medio).add(hv.z.sub(0.5).mul(0.12));
-  const th2 = th.add(0.11);
-  const brillo = pow(sqrt(max(th.mul(th).oneMinus(), 0)), 220).mul(0.55).add(pow(sqrt(max(th2.mul(th2).oneMinus(), 0)), 38).mul(0.16));
+  // Marschner simplificado: brillo blanco de la superficie, otro teñido y corrido hacia la punta, y la luz que atraviesa la hebra a contraluz
+  const senoTL = sqrt(max(dot(T, l).pow(2).oneMinus(), 0)), senoTV = sqrt(max(dot(T, vis).pow(2).oneMinus(), 0));
+  const angulo = dot(T, normalize(l.add(vis))).add(hv.z.sub(0.5).mul(0.14));
+  const lobulo = (corrido: number, ancho: number) => { const x = angulo.add(corrido).div(ancho); return x.mul(x).negate().exp(); };
+  const giroHebra = dot(normalize(vis.sub(T.mul(dot(T, vis)))), normalize(l.sub(T.mul(dot(T, l))))); // 1 = la luz viene de detrás de la cámara
+  const superficie = lobulo(-0.05, 0.075).mul(0.3).mul(giroHebra.mul(0.5).add(0.5).sqrt());
+  const interior = lobulo(0.09, 0.16).mul(0.42);
+  const contraluz = lobulo(0.02, 0.2).mul(pow(max(giroHebra.negate(), 0), 3)).mul(2.6);
   // Sombra de la propia melena: la cara de la cabeza que mira al sol recibe la luz
-  const eje = vec3(0, 0, -0.055);
-  const afuera = normalize(vec3(positionWorld.x, positionWorld.y.sub(1.6).max(0), positionWorld.z).sub(eje));
-  const luz = smoothstep(-0.25, 0.7, dot(afuera, l));
-  const raices = smoothstep(0, 0.12, hv.y).mul(0.5).add(0.5);
+  const centro = varying(a.mul(vec4(0, 1.6, -0.055, 1)).xyz);
+  const afuera = normalize(vec3(positionWorld.x.sub(centro.x), positionWorld.y.sub(centro.y).max(0), positionWorld.z.sub(centro.z)));
+  const luz = smoothstep(-0.3, 0.7, dot(afuera, l));
+  const raices = smoothstep(0, 0.1, hv.y).mul(0.45).add(0.55);
+  const tapado = hv.w.mul(hv.w).mul(0.95).add(0.07);
+  const directa = color.mul(senoTL).mul(2.4).add(vec3(1, 0.94, 0.86).mul(superficie)).add(sqrt(color).mul(vec3(1, 0.82, 0.66)).mul(interior)).mul(luz)
+    .add(sqrt(color).mul(vec3(1, 0.62, 0.36)).mul(contraluz).mul(hv.w));
+  const ambiente = color.mul(1.7).add(vec3(0.62, 0.72, 0.95).mul(0.02).mul(senoTV).mul(smoothstep(-0.2, 0.9, afuera.y)));
   m.colorNode = vec3(0);
-  m.emissiveNode = color.mul(senoTL.mul(luz).mul(2.6).add(0.55)).add(vec3(1, 0.86, 0.7).mul(brillo).mul(luz).mul(0.5)).mul(raices).mul(hv.w.mul(0.95).add(0.12));
+  m.emissiveNode = directa.add(ambiente).mul(raices).mul(tapado);
   return m;
 }
 
-function ojo(lado: 'izq' | 'der') {
-  const m = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.6, specularIntensity: 0.3, clearcoat: 0.35, clearcoatRoughness: 0.03 });
-  const a = dot(normalize(positionLocal), vec3(0, 0, 1));
-  const iris = smoothstep(0.84, 0.862, a), pupila = smoothstep(0.977, 0.982, a);
-  const fibras = mx_noise_float(positionLocal.mul(2600)).mul(0.35).add(0.8);
-  // El párpado da sombra a la parte alta del globo
-  const sombra = smoothstep(0.55, -0.1, normalize(positionLocal).y).mul(0.75).add(0.25);
-  m.colorNode = mix(mix(vec3(0.42, 0.36, 0.33), vec3(0.075, 0.04, 0.022).mul(fibras), iris), vec3(0.002), pupila).mul(sombra);
-  const malla = new THREE.Mesh(new THREE.SphereGeometry(0.0121, 32, 24), m);
-  malla.position.fromArray(CUERPO.ojo[lado]);
-  malla.quaternion.setFromUnitVectors(v(0, 0, 1), v(...CUERPO.mirada).normalize());
-  return malla;
+/** Pestañas y cejas: van con la cabeza, y las pestañas bajan con el párpado. */
+function materialVello(pose: Pose) {
+  const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.55 });
+  const h = attribute<'vec4'>('hebra', 'vec4');
+  const pestana = step(0.95, h.z);
+  m.colorNode = varying(mix(vec3(0.013, 0.0065, 0.0035), vec3(0.0035, 0.0022, 0.0018), pestana));
+  const cabeza = pose.nodoHueso('head');
+  const sitio = positionGeometry.add(attribute<'vec3'>('parpado', 'vec3').mul(pose.uParpado));
+  cinta3d(m, { posicion: cabeza.mul(vec4(sitio, 1)).xyz, tangente: normalize(cabeza.mul(vec4(attribute<'vec3'>('tangente', 'vec3'), 0)).xyz) },
+    mix(float(0.00007), float(0.000105), pestana).mul(h.z).mul(h.y.mul(0.8).oneMinus()), 0.000032);
+  return m;
+}
+
+function crearOjo({ radio, centro, mira }: Figura['ojos'][number], haciaSol: THREE.UniformNode<'vec3', THREE.Vector3>) {
+  const m = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.5, specularIntensity: 0.25, clearcoat: 1, clearcoatRoughness: 0.035 });
+  const n = normalize(positionLocal);
+  // Distancia al centro del iris, en radios del iris: 5,9 mm
+  const r = length(n.xy).mul(radio / 0.0059).toVar(), delante = step(0, n.z);
+  const giro = n.y.atan(n.x);
+  const fibras = mx_noise_float(vec2(giro.mul(13), r.mul(2.2))).mul(0.5).add(mx_noise_float(vec2(giro.mul(31), r.mul(4))).mul(0.3)).add(0.55);
+  const iris = mix(vec3(0.075, 0.036, 0.016), vec3(0.03, 0.0145, 0.008), smoothstep(0.35, 0.95, r)).mul(fibras.mul(1.15).add(0.25)).mul(smoothstep(1.02, 0.84, r).mul(0.85).add(0.15));
+  const venas = smoothstep(0.42, 0.62, abs(mx_noise_float(n.mul(vec3(26, 44, 26))))).mul(smoothstep(1.3, 2.1, r)).mul(0.22);
+  const blanco = mix(mix(vec3(0.60, 0.545, 0.50), vec3(0.52, 0.30, 0.25), smoothstep(1.35, 2.15, r).mul(0.65)), vec3(0.48, 0.12, 0.08), venas);
+  const color = mix(mix(blanco, iris, smoothstep(1.05, 0.95, r).mul(delante)), vec3(0.0015), smoothstep(0.35, 0.3, r).mul(delante));
+  // El párpado y las pestañas dan sombra a la parte alta del globo, que además es una bola: se oscurece hacia los lados
+  const arriba = smoothstep(0.42, 0.02, varying(positionLocal.y.div(radio)));
+  m.colorNode = color.mul(arriba.mul(0.72).add(0.28));
+  m.aoNode = arriba.mul(0.7).add(0.3);
+  m.clearcoatNode = arriba.mul(0.75).add(0.25).mul(smoothstep(1.05, 0.9, r).mul(delante).mul(0.65).oneMinus());
+  // La córnea recoge la luz por el lado contrario y la reparte por el iris
+  m.emissiveNode = iris.mul(smoothstep(1.0, 0.9, r)).mul(smoothstep(0.32, 0.4, r)).mul(delante).mul(max(dot(vec3(0, 0, 1), haciaSol), 0)).mul(arriba).mul(1.2);
+  const malla = new THREE.Mesh(new THREE.SphereGeometry(radio, 48, 32), m);
+  malla.position.copy(centro);
+  return { malla, base: new THREE.Quaternion().setFromUnitVectors(v(0, 0, 1), mira) };
 }
 
 /** La mujer con el corpiño, sin la falda ni las telas, que se simulan aparte. */
-export async function crearMujer() {
-  const figura = await cargarFigura();
+export async function crearMujer(pelo = 1) {
+  const figura = await cargarFigura(pelo);
   const haciaSol = uniform(new THREE.Vector3(0, 1, 0));
-  const soplo = uniform(new THREE.Vector3());
   const g = new THREE.Group();
   g.name = 'mujer';
   const pose = new Pose(figura.esqueleto);
   const piel = new THREE.Mesh(figura.piel, materialPiel(haciaSol, pose));
   const vestido = new THREE.Mesh(figura.vestido, materialCorpino(haciaSol, pose));
-  const pelo = new THREE.Mesh(figura.pelo, materialPelo(haciaSol, soplo, pose));
-  for (const m of [piel, vestido, pelo]) {
-    m.castShadow = m.receiveShadow = true;
+  const melena = new THREE.Mesh(figura.pelo, materialPelo(haciaSol, pose, melenaQuieta(pose)));
+  const vello = new THREE.Mesh(figura.vello, materialVello(pose));
+  for (const m of [piel, vestido, melena, vello]) {
+    m.castShadow = m.receiveShadow = m !== vello;
     m.frustumCulled = false; // se mueven en el sombreador
   }
+  const globos = figura.ojos.map((o) => crearOjo(o, haciaSol));
   const ojos = new THREE.Group();
   ojos.matrixAutoUpdate = false;
-  ojos.add(ojo('izq'), ojo('der'));
-  g.add(piel, vestido, pelo, ojos);
+  ojos.add(...globos.map((o) => o.malla));
+  g.add(piel, vestido, melena, vello, ojos);
+  const mirar = new THREE.Quaternion(), angulos = new THREE.Euler(0, 0, 0, 'YXZ');
   return {
-    grupo: g, haciaSol: haciaSol.value, soplo: soplo.value, pose, mallas: [figura.piel, figura.vestido],
-    actualizar() {
-      pose.actualizar();
+    grupo: g, haciaSol: haciaSol.value, pose, mallas: [figura.piel, figura.vestido], guias: figura.guias,
+    /** Con WebGPU, la melena pasa a seguir a sus guías simuladas. */
+    soltarMelena(hebra: Hebra) {
+      melena.material.dispose();
+      melena.material = materialPelo(haciaSol, pose, hebra);
+    },
+    actualizar(dt = 0) {
+      pose.actualizar(dt);
       ojos.matrix.copy(pose.desdeAlzada[pose.hueso('head')]);
       ojos.matrixWorldNeedsUpdate = true;
+      const { mirada } = pose.vida;
+      mirar.setFromEuler(angulos.set(THREE.MathUtils.degToRad(-mirada.y), THREE.MathUtils.degToRad(mirada.x), 0));
+      for (const { malla, base } of globos) malla.quaternion.copy(base).multiply(mirar);
     },
   };
 }

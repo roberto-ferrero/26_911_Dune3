@@ -46,7 +46,7 @@ async function iniciar() {
   anunciar('Esculpiendo la figura', 0.15);
   const escena = new THREE.Scene();
   const luz = crearLuz(escena, renderer, calidad.sombra);
-  const mujer = await crearMujer();
+  const mujer = await crearMujer(calidad.pelo);
   anunciar('Llenando la plaza', 0.35);
   await fotograma();
   const telas = crearTelasProvisionales();
@@ -190,8 +190,8 @@ async function iniciar() {
       for (let k = 0; k < TOMAS; k++) {
         mujer.pose.gesto = Math.max(0, 0.6 - (k / TOMAS) * 1.1);
         tela.viento.animo = 0;
-        mujer.actualizar();
-        tela.sim.avanzar(renderer, tela.viento, 0.05 / tela.ajustesTela.velocidad);
+        mujer.actualizar(0.05);
+        tela.calcular(0.05 / tela.ajustesTela.velocidad);
         if (k % 6 === 5) { anunciar('Posando las telas', 0.6 + (k / TOMAS) * 0.3); await fotograma(); }
       }
     }
@@ -227,8 +227,8 @@ async function iniciar() {
     funcion.avanzar(dt);
     const activo = control.actualizar(dt);
     moverSol();
-    mujer.actualizar();
-    if (tela) mujer.soplo.copy(tela.viento.sobreElPelo);
+    if (tela) mujer.pose.vida.viento.copy(tela.viento.enElCuerpo);
+    mujer.actualizar(funcion.pausada || tela?.pausada ? 0 : dt);
     raton?.avanzar(dt);
     tela?.avanzar(dt, real);
     portada.refrescar();

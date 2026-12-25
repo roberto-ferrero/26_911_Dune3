@@ -12,12 +12,14 @@ export interface Calidad {
   densidad: number;
   /** Hilos de cada tela, a lo largo y a lo ancho, respecto al patrón. */
   hilos: number;
+  /** Hebras de pelo respecto al total. */
+  pelo: number;
 }
 
 export const CALIDADES: Calidad[] = [
-  { id: 'alta', nombre: 'Alta', pixeles: 2, muestras: 22, sombra: 4096, densidad: 1, hilos: 1 },
-  { id: 'media', nombre: 'Media', pixeles: 1.25, muestras: 14, sombra: 2048, densidad: 0.6, hilos: 0.8 },
-  { id: 'baja', nombre: 'Baja', pixeles: 1, muestras: 8, sombra: 2048, densidad: 0.3, hilos: 0.6 },
+  { id: 'alta', nombre: 'Alta', pixeles: 2, muestras: 22, sombra: 4096, densidad: 1, hilos: 1, pelo: 1 },
+  { id: 'media', nombre: 'Media', pixeles: 1.25, muestras: 14, sombra: 2048, densidad: 0.6, hilos: 0.8, pelo: 0.65 },
+  { id: 'baja', nombre: 'Baja', pixeles: 1, muestras: 8, sombra: 2048, densidad: 0.3, hilos: 0.6, pelo: 0.35 },
 ];
 
 const CLAVE = 'dune3.calidad';

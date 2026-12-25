@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { If, abs, dot, float, length, max, min, mix, sign, uniformArray, vec2, vec3 } from 'three/tsl';
+import { If, abs, clamp, dot, float, length, max, min, mix, sign, uniformArray, vec2, vec3 } from 'three/tsl';
 import { M } from '../escena/medidas';
 import { CUERPO } from '../escena/figura';
 import type { Pose } from '../escena/pose';
@@ -12,6 +12,10 @@ const PERFIL: [number, number, number, number][] = [
   [1.3, 0.162, 0.11, -0.002], [1.36, 0.17, 0.102, -0.02], [1.4, 0.152, 0.078, -0.035], [1.44, 0.078, 0.062, -0.05], [1.47, 0.052, 0.052, -0.045],
 ];
 
+/** Alturas a las que se mide el balanceo del tronco, y el hueso que lo lleva. */
+const TRONCO: [number, string][] = [[1, 'cuerpo'], [1.16, 'spine03'], [1.4, 'spine01']];
+
+export type Variable<T> = THREE.VarNode<T, THREE.Node<T>>;
 type Punto = readonly number[];
 const { hombro, codo, muneca, nudillo, punta } = CUERPO;
 /** Brazos, cabeza y melena: extremo a, extremo b, radio y hueso al que va unido cada extremo. */
@@ -21,7 +25,7 @@ const CAPSULAS: [Punto, Punto, number, string, string][] = [
     [muneca[s], nudillo[s], 0.036, `wrist${l}`, `wrist${l}`], [nudillo[s], punta[s], 0.022, `wrist${l}`, `wrist${l}`],
   ]),
   [[0, 1.6, -0.02], [0, 1.59, -0.075], 0.112, 'head', 'head'],
-  [[0, 1.5, -0.11], [0, 1.2, -0.135], 0.088, 'neck02', 'cuerpo'],
+  [[0, 1.5, -0.11], [0, 1.2, -0.135], 0.088, 'neck02', 'spine01'],
 ];
 
 /**
@@ -34,6 +38,12 @@ export class Cuerpo {
   readonly uAntes = uniformArray(this.antes, 'vec4');
   readonly uAhora = uniformArray(this.ahora, 'vec4');
 
+  // Balanceo del tronco: cuánto se ha ido hacia los lados cada altura
+  private ejeAntes = TRONCO.map(() => new THREE.Vector4());
+  private ejeAhora = TRONCO.map(() => new THREE.Vector4());
+  private uEjeAntes = uniformArray(this.ejeAntes, 'vec4');
+  private uEjeAhora = uniformArray(this.ejeAhora, 'vec4');
+
   constructor(private pose: Pose) {
     this.mover();
     this.mover();
@@ -41,12 +51,47 @@ export class Cuerpo {
 
   mover() {
     const p = new THREE.Vector3();
+    TRONCO.forEach(([y, hueso], k) => {
+      this.ejeAntes[k].copy(this.ejeAhora[k]);
+      this.pose.conHueso(this.pose.hueso(hueso), [0, y, 0], p);
+      this.ejeAhora[k].set(p.x, 0, p.z, 0);
+    });
     CAPSULAS.forEach(([a, b, , ha, hb], k) => {
       for (const [i, punto, hueso] of [[k * 2, a, ha], [k * 2 + 1, b, hb]] as const) {
         this.antes[i].copy(this.ahora[i]);
         this.pose.conHueso(this.pose.hueso(hueso), punto, p);
         this.ahora[i].set(p.x, p.y, p.z, 0);
       }
+    });
+  }
+
+  /** Extremo `i` de las cápsulas, a la altura `fase` del fotograma. */
+  extremo(i: number, fase: THREE.Node<'float'>) {
+    const de = (u: Cuerpo['uAntes']) => (u.element(i) as unknown as THREE.Node<'vec4'>).xyz;
+    return mix(de(this.uAntes), de(this.uAhora), fase).toVar();
+  }
+
+  /** Saca un punto del tronco y de las piernas. Llama a `tocado` si estaba dentro. */
+  fueraDelTronco(x: Variable<'vec3'>, fase: THREE.Node<'float'>, margen: number, tocado: () => void, techo = 1.47) {
+    const eje = (k: number) => mix(this.uEjeAntes.element(k) as unknown as THREE.Node<'vec4'>, this.uEjeAhora.element(k) as unknown as THREE.Node<'vec4'>, fase).xz;
+    If(x.y.lessThan(techo), () => {
+      let forma: THREE.Node<'vec3'> = vec3(PERFIL[0][1], PERFIL[0][2], PERFIL[0][3]);
+      for (let k = 1; k < PERFIL.length; k++) {
+        const [y, rx, rz, cz] = PERFIL[k];
+        const y0 = PERFIL[k - 1][0];
+        forma = mix(forma, vec3(rx, rz, cz), x.y.sub(y0).div(y - y0).clamp(0, 1));
+      }
+      const f = forma.toVar();
+      let centro: THREE.Node<'vec2'> = vec2(0);
+      TRONCO.forEach(([y], k) => { const y0 = k ? TRONCO[k - 1][0] : 0; centro = mix(centro, eje(k), clamp(x.y.sub(y0).div(y - y0), 0, 1)); });
+      const c = centro.add(vec2(0, f.z)).toVar();
+      const d = x.xz.sub(c).toVar();
+      const l = max(length(d.div(f.xy.add(margen))), 1e-4).toVar();
+      If(l.lessThan(1), () => {
+        const s = c.add(d.div(l)).toVar();
+        x.assign(vec3(s.x, x.y, s.y));
+        tocado();
+      });
     });
   }
 }
@@ -59,34 +104,14 @@ const CAJAS = [
   [P.bloqueInterior, P.bloqueExterior, P.bloqueAlto, P.bloqueFondo, P.bloqueFrente],
 ];
 
-type Variable<T> = THREE.VarNode<T, THREE.Node<T>>;
 
 /** Saca el punto `x` del cuerpo y de la plataforma, y anota el roce si ha tocado algo. `fase` va de 0 a 1 a lo largo del fotograma. */
 export function chocar(x: Variable<'vec3'>, roce: Variable<'float'>, cuerpo: Cuerpo, fase: THREE.Node<'float'>) {
-  If(x.y.lessThan(1.47), () => {
-    let forma: THREE.Node<'vec3'> = vec3(PERFIL[0][1], PERFIL[0][2], PERFIL[0][3]);
-    for (let k = 1; k < PERFIL.length; k++) {
-      const [y, rx, rz, cz] = PERFIL[k];
-      const y0 = PERFIL[k - 1][0];
-      forma = mix(forma, vec3(rx, rz, cz), x.y.sub(y0).div(y - y0).clamp(0, 1));
-    }
-    const f = forma.toVar();
-    const a = f.x.add(0.008), b = f.y.add(0.008);
-    const dx = x.x, dz = x.z.sub(f.z);
-    const l = max(length(vec2(dx.div(a), dz.div(b))), 1e-4).toVar();
-    If(l.lessThan(1), () => {
-      x.assign(vec3(dx.div(l), x.y, dz.div(l).add(f.z)));
-      roce.assign(0.35);
-    });
-  });
+  cuerpo.fueraDelTronco(x, fase, 0.008, () => { roce.assign(0.35); });
 
-  const extremo = (i: number) => {
-    const de = (u: typeof cuerpo.uAntes) => (u.element(i) as unknown as THREE.Node<'vec4'>).xyz;
-    return mix(de(cuerpo.uAntes), de(cuerpo.uAhora), fase).toVar();
-  };
   for (const [k, [, , radio]] of CAPSULAS.entries()) {
-    const e0 = extremo(k * 2);
-    const e = extremo(k * 2 + 1).sub(e0).toVar();
+    const e0 = cuerpo.extremo(k * 2, fase);
+    const e = cuerpo.extremo(k * 2 + 1, fase).sub(e0).toVar();
     const t = dot(x.sub(e0), e).div(dot(e, e)).clamp(0, 1);
     const h = x.sub(e0.add(e.mul(t))).toVar();
     const dist = max(length(h), 1e-5).toVar();

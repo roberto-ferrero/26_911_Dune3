@@ -2,9 +2,13 @@ import * as THREE from 'three/webgpu';
 import type { Pose } from '../escena/pose';
 import { escribirActual, leerActual, type Ajuste } from './ajustes';
 import { crearGasa, crearRaso } from './gasa';
+import { Melena, type Guias } from './melena';
 import { unaTira, vestuario } from './parches';
 import { SimuladorTela, TELA_INICIAL, type AjustesTela } from './simulador';
 import { Viento } from './viento';
+
+/** Lo que la tela y el pelo necesitan saber de la mujer. */
+interface Vestida { pose: Pose; mallas: THREE.BufferGeometry[]; guias: Guias; soltarMelena(hebra: ReturnType<Melena['nodos']>): void }
 
 export interface Medidas { fps: number; tela: number | null; dibujo: number | null; particulas: number }
 
@@ -15,6 +19,7 @@ export class TelaViva {
   readonly ajustesTela: AjustesTela = { ...TELA_INICIAL };
   pausada = false;
   sim!: SimuladorTela;
+  private melena?: Melena;
 
   private mallas: THREE.Mesh[] = [];
   private haciaSol = new THREE.Vector3(0, 1, 0);
@@ -25,7 +30,7 @@ export class TelaViva {
   private transcurrido = 0;
   private medidas: Medidas = { fps: 0, tela: null, dibujo: null, particulas: 0 };
 
-  constructor(private renderer: THREE.WebGPURenderer, private mujer: { pose: Pose; mallas: THREE.BufferGeometry[] }, private hilos = 1) {
+  constructor(private renderer: THREE.WebGPURenderer, private mujer: Vestida, private hilos = 1) {
     this.reloj = new THREE.GPUTimer(renderer);
     this.grupo.name = 'tela-viva';
     this.aplicar(leerActual(), false);
@@ -39,7 +44,10 @@ export class TelaViva {
       (m.material as THREE.Material).dispose();
     }
     if (this.mallas.length) this.sim.liberar();
+    this.melena?.liberar();
     this.sim = new SimuladorTela(completo ? vestuario(this.hilos) : unaTira(), this.viento, this.ajustesTela, this.mujer);
+    this.melena = new Melena(this.mujer.guias, this.mujer.pose, this.sim.cuerpo, this.viento);
+    this.mujer.soltarMelena(this.melena.nodos());
     const luz = { haciaSol: this.haciaSol };
     const { gasa, raso } = this.sim.geometrias;
     this.mallas = [new THREE.Mesh(gasa, crearGasa(this.sim, luz))];
@@ -56,10 +64,15 @@ export class TelaViva {
 
   ponerSol(leer: (v: THREE.Vector3) => void) { leer(this.haciaSol); }
 
+  /** Un fotograma de tela y de pelo. */
+  calcular(dt: number) {
+    if (this.sim.avanzar(this.renderer, this.viento, dt)) this.melena!.avanzar(this.renderer, dt * this.ajustesTela.velocidad);
+  }
+
   /** `real` es el tiempo sin recortar desde el fotograma anterior, para contar fps. */
   avanzar(dt: number, real = dt) {
     if (this.pausada) return;
-    this.medir('tela', () => this.sim.avanzar(this.renderer, this.viento, dt));
+    this.medir('tela', () => this.calcular(dt));
     this.fotogramas++;
     this.transcurrido += real;
     if (this.transcurrido >= 1) {

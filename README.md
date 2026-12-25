@@ -68,6 +68,8 @@ normalizada con su propio máximo. Cada paño escucha una banda, y la señal rec
 - `src/escena/sombraLejana.ts`: sombra de las gradas, calculada una vez por posición del sol
 - `src/tela/`: simulador, viento, patrones de tela y material de gasa
 - `src/escena/figura.bin`: mallas de la mujer, generadas con `herramientas/figura`
+- `src/escena/vida.ts`: respiración, balanceo, mirada, parpadeo y dedos
+- `src/tela/melena.ts`: simulación del pelo
 - `src/escena/imagen.ts`: desenfoque del fondo, halo, color y grano
 - `src/escena/pose.ts`: esqueleto de 16 huesos y paso de la pose relajada a la alzada
 - `src/musica/`: reproductor, espectro y coro provisional, que se genera con `herramientas/coro`

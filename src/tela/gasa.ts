@@ -7,7 +7,7 @@ import { materialRaso } from '../escena/mujer';
 import { normalDe, type SimuladorTela } from './simulador';
 
 /** Opacidad de una sola capa vista de frente. */
-const VELO = 0.18;
+const VELO = 0.13;
 
 function superficie(sim: SimuladorTela) {
   const pos = sim.actual;
@@ -32,7 +32,7 @@ export function crearGasa(sim: SimuladorTela, luz: { haciaSol: THREE.Vector3 }) 
   const canto = max(dot(nrm, vista).abs(), 0.17);
   const q = uv();
   // Trama irregular: hilos más juntos a lo largo y arrugas muy finas
-  const trama = mx_noise_float(vec2(q.x.mul(6), q.y.mul(70))).mul(0.15).add(mx_noise_float(q.mul(vec2(60, 40))).mul(0.1)).add(1);
+  const trama = mx_noise_float(vec2(q.x.mul(6), q.y.mul(70))).mul(0.1).add(mx_noise_float(q.mul(vec2(60, 40))).mul(0.03)).add(1);
   const orilla = min(min(q.y, q.y.oneMinus()).mul(0.6), q.x.oneMinus().mul(1.4)); // metros hasta el borde, aproximados
   const dobladillo = smoothstep(0.012, 0.007, orilla).mul(0.2);
   const capa = min(float(VELO).mul(trama).add(dobladillo), 0.9);

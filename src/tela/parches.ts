@@ -42,7 +42,7 @@ interface Patron {
 
 /**
  * Coloca un paño a partir de su costura. Donde hay más tela que sitio, el
- * sobrante se pliega en zigzag, así cada hilo empieza con su largo real.
+ * sobrante se pliega en ondas de cuatro hilos, así cada uno empieza con su largo real.
  */
 function pano(p: Patron): Parche {
   const lisa = (s: number, t: number) => {
@@ -66,8 +66,9 @@ function pano(p: Patron): Parche {
       const separacion = lado.length() / (t > 0 && t < 1 ? 2 : 1);
       const largo = lisa(Math.min(1, s + 0.01), t).sub(lisa(Math.max(0, s - 0.01), t));
       const normal = lado.cross(largo).normalize();
-      const pliegue = 0.5 * Math.sqrt(Math.max(0, hilo ** 2 - separacion ** 2));
-      return q.addScaledVector(normal, j % 2 ? pliegue : -pliegue);
+      const pliegue = Math.sqrt(Math.max(0, hilo ** 2 - separacion ** 2));
+      // En la costura el fruncido va prensado
+      return q.addScaledVector(normal, [0, 1, 0, -1][j % 4] * pliegue * (i === 0 || (p.final && i === p.nu - 1) ? 0.15 : 1));
     },
   };
 }

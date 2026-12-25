@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, int, mat3, normalGeometry, positionGeometry, uniformArray, varying, vec3, vec4 } from 'three/tsl';
+import { Vida } from './vida';
+import { Fn, attribute, int, mat3, normalGeometry, positionGeometry, uniform, uniformArray, varying, vec3, vec4 } from 'three/tsl';
 
 /** Marcos de cada hueso en las dos poses, tal como salen de Blender. */
 export interface Esqueleto {
@@ -11,6 +12,9 @@ export interface Esqueleto {
 
 interface Marco { pos: THREE.Vector3; giro: THREE.Quaternion }
 
+/** Centro del tórax, que apenas se mueve al respirar: la espalda se ensancha menos que el pecho. */
+const CENTRO = new THREE.Vector3(0, 1.22, -0.05);
+
 const suave = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * t * (t * (t * 6 - 15) + 10); };
 
 /**
@@ -19,6 +23,7 @@ const suave = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t *
  */
 const TRAMOS: [nombre: string, desde: number, hasta: number][] = [
   ['clavicle', 0.05, 0.75], ['upperarm01', 0.08, 0.88], ['upperarm02', 0.1, 0.9], ['lowerarm01', 0.2, 0.95], ['lowerarm02', 0.22, 0.96], ['wrist', 0.38, 1],
+  ['finger1', 0.42, 1], ['finger2', 0.4, 0.98], ['finger3', 0.44, 1], ['finger4', 0.47, 1], ['finger5', 0.5, 1],
   ['neck01', 0, 0.72], ['neck02', 0, 0.76], ['head', 0, 0.82],
 ];
 const tramoDe = (hueso: string) => TRAMOS.find(([n]) => hueso.startsWith(n)) ?? ['', 0, 1] as const;
@@ -47,7 +52,13 @@ export class Pose {
   private invA: THREE.Matrix4[];
   private invB: THREE.Matrix4[];
   private actual: Marco[];
-  private inicio = performance.now();
+  private pecho = new THREE.Matrix4();
+  /** Respiración, balanceo, mirada y parpadeo. */
+  readonly vida = new Vida();
+  readonly uParpado = uniform(0);
+  readonly uBoca = uniform(0);
+  /** Por hueso, el eje en que se flexiona si es un dedo. */
+  private dedos: ({ lado: 'L' | 'R'; numero: number; falange: number; eje: THREE.Vector3 } | null)[];
 
   constructor(readonly esqueleto: Esqueleto) {
     const { huesos, padres } = esqueleto;
@@ -67,6 +78,14 @@ export class Pose {
     this.invA = inversa(this.a);
     this.invB = inversa(this.b);
     this.actual = this.a.map((h) => ({ pos: h.pos.clone(), giro: h.giro.clone() }));
+    this.dedos = huesos.map((nombre, k) => {
+      const d = /^finger(\d)-(\d)\.([LR])$/.exec(nombre);
+      if (!d) return null;
+      const lado = d[3] as 'L' | 'R';
+      // Del meñique al índice: girar en ese eje cierra la mano
+      const eje = this.a[this.hueso(`finger5-1.${lado}`)].pos.clone().sub(this.a[this.hueso(`finger2-1.${lado}`)].pos).normalize().multiplyScalar(lado === 'L' ? 1 : -1);
+      return { lado, numero: +d[1], falange: +d[2], eje: eje.applyQuaternion(this.a[k].giro.clone().invert()) };
+    });
     this.avance = huesos.map(() => 1);
     this.desdeAlzada = huesos.map(() => new THREE.Matrix4());
     this.desdeRelajada = huesos.map(() => new THREE.Matrix4());
@@ -75,11 +94,14 @@ export class Pose {
     this.actualizar();
   }
 
-  actualizar() {
+  /** `dt` hace correr la respiración y el balanceo; con 0 solo se recoloca. */
+  actualizar(dt = 0) {
     const { huesos, padres } = this.esqueleto;
-    const t = (performance.now() - this.inicio) / 1000;
-    const m = new THREE.Matrix4(), uno = new THREE.Vector3(1, 1, 1), q = new THREE.Quaternion(), e = new THREE.Euler();
+    const { vida } = this;
+    vida.avanzar(dt, this.gesto);
+    const m = new THREE.Matrix4(), uno = new THREE.Vector3(1, 1, 1), q = new THREE.Quaternion(), e = new THREE.Euler(), eje = new THREE.Vector3();
     const alzadas = this.uAlzada.array as THREE.Matrix4[], relajadas = this.uRelajada.array as THREE.Matrix4[];
+    const RAD = Math.PI / 180;
     huesos.forEach((nombre, k) => {
       const [, desde, hasta] = tramoDe(nombre);
       const s = k ? suave((this.gesto - desde) / (hasta - desde)) : 1;
@@ -89,21 +111,32 @@ export class Pose {
         const p = this.actual[padres[k]];
         h.pos.copy(this.brazo[k]).applyQuaternion(p.giro).add(p.pos);
         h.giro.copy(p.giro).multiply(q.slerpQuaternions(this.localB[k], this.localA[k], s));
-        // Nadie sostiene los brazos quietos del todo: oscilación mínima, distinta en cada lado
-        const f = nombre.endsWith('.R') ? 1.9 : 0;
-        const vida = nombre.startsWith('upperarm01') ? 0.011 : nombre.startsWith('lowerarm01') ? 0.009 : nombre === 'neck01' ? 0.005 : 0;
-        if (vida) {
-          const onda = (w: number, d: number) => Math.sin(t * w + d + f) * 0.6 + Math.sin(t * w * 1.73 + d * 2.1 + f) * 0.4;
-          h.giro.premultiply(q.setFromEuler(e.set(onda(0.61, 0) * vida * 0.5, onda(0.37, 1) * vida * 0.6, onda(0.83, 2) * vida)));
-        }
+      } else {
+        h.pos.copy(this.a[0].pos);
+        h.giro.copy(this.a[0].giro);
+      }
+      const dedo = this.dedos[k];
+      if (dedo) h.giro.multiply(q.setFromAxisAngle(eje.copy(dedo.eje), vida.dedo(dedo.lado, dedo.numero, dedo.falange, this.gesto) * RAD));
+      else {
+        const [x, y, z] = vida.giro(nombre, this.gesto);
+        h.giro.premultiply(q.setFromEuler(e.set(x * RAD, y * RAD, z * RAD)));
       }
       m.compose(h.pos, h.giro, uno);
       this.desdeAlzada[k].multiplyMatrices(m, this.invA[k]);
       this.desdeRelajada[k].multiplyMatrices(m, this.invB[k]);
+      if (nombre === 'spine01') {
+        // El tórax se llena de aire alrededor de su centro. En las dos poses está en el mismo sitio.
+        vida.torax(eje);
+        this.pecho.makeScale(eje.x, eje.y, eje.z).setPosition(0, (1 - eje.y) * CENTRO.y, (1 - eje.z) * CENTRO.z);
+        this.desdeAlzada[k].multiply(this.pecho);
+        this.desdeRelajada[k].multiply(this.pecho);
+      }
       // El avance viaja en la última fila, que en una matriz de giro y traslado no se usa
       alzadas[k].copy(this.desdeAlzada[k]).elements[3] = s;
       relajadas[k].copy(this.desdeRelajada[k]);
     });
+    this.uParpado.value = vida.parpado;
+    this.uBoca.value = vida.boca;
   }
 
   hueso(nombre: string) { return this.esqueleto.huesos.indexOf(nombre); }
@@ -113,8 +146,8 @@ export class Pose {
     return destino.fromArray(p as number[]).applyMatrix4(this.desdeAlzada[k]);
   }
 
-  /** Nodos para una malla con las dos poses y los pesos de sus huesos. */
-  nodos() {
+  /** Nodos para una malla con las dos poses y los pesos de sus huesos. Con `cara`, también sus gestos. */
+  nodos(cara = false) {
     const h = attribute<'uvec4'>('hueso', 'uvec4'), w = attribute<'vec4'>('peso', 'vec4');
     const otra = attribute<'vec3'>('relajada', 'vec3'), otraNormal = attribute<'vec3'>('relajadaNormal', 'vec3');
     const suma = <T extends 'vec3'>(f: (A: THREE.Node<'mat4'>, B: THREE.Node<'mat4'>, s: THREE.Node<'float'>) => THREE.Node<T>) => Fn(() => {
@@ -128,15 +161,19 @@ export class Pose {
       return r;
     })();
     const girar = (v: THREE.Node<'vec3'>) => suma((A) => A.mul(vec4(v, 0)).xyz);
-    const posicion = suma((A, B, s) => A.mul(vec4(positionGeometry, 1)).xyz.mul(s).add(B.mul(vec4(otra, 1)).xyz.mul(s.oneMinus())));
+    let posicion: THREE.Node<'vec3'> = suma((A, B, s) => A.mul(vec4(positionGeometry, 1)).xyz.mul(s).add(B.mul(vec4(otra, 1)).xyz.mul(s.oneMinus())));
+    if (cara) {
+      const mueve = attribute<'vec3'>('parpado', 'vec3').mul(this.uParpado).add(attribute<'vec3'>('boca', 'vec3').mul(this.uBoca));
+      posicion = posicion.add(this.nodoHueso('head').mul(vec4(mueve, 0)).xyz);
+    }
     const normal = varying(suma((A, B, s) => A.mul(vec4(normalGeometry, 0)).xyz.mul(s).add(B.mul(vec4(otraNormal, 0)).xyz.mul(s.oneMinus()))));
     // Gira al presente el relieve, que se calcula siempre sobre la pose alzada
     const giro = mat3(varying(girar(vec3(1, 0, 0))), varying(girar(vec3(0, 1, 0))), varying(girar(vec3(0, 0, 1))));
     return { posicion, normal, giro };
   }
 
-  /** Matriz de la cabeza, para el pelo. */
-  nodoCabeza() { return this.uAlzada.element(int(this.hueso('head'))) as unknown as THREE.Node<'mat4'>; }
+  /** Matriz de un hueso, desde la pose alzada. La última fila lleva otro dato: úsese solo xyz. */
+  nodoHueso(nombre: string) { return this.uAlzada.element(int(this.hueso(nombre))) as unknown as THREE.Node<'mat4'>; }
 }
 
 /** Un punto de costura: sigue al vértice de la mujer que tiene más cerca. */

@@ -51,7 +51,7 @@ export class SimuladorTela {
   private uDensidad = uniform(0.035);
   private uPliegue = uniform(0.1);
   private uPasos = uniform(1);
-  private cuerpo: Cuerpo;
+  readonly cuerpo: Cuerpo;
   private costuras: Costura[];
   private destinos: THREE.StorageBufferNode<'vec4'>;
   private mover: THREE.ComputeNode;
