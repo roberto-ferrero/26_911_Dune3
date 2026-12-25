@@ -72,9 +72,9 @@ export class Cuerpo {
   }
 
   /** Saca un punto del tronco y de las piernas. Llama a `tocado` si estaba dentro. */
-  fueraDelTronco(x: Variable<'vec3'>, fase: THREE.Node<'float'>, margen: number, tocado: () => void, techo = 1.47) {
+  fueraDelTronco(x: Variable<'vec3'>, fase: THREE.Node<'float'>, margen: number, tocado: () => void) {
     const eje = (k: number) => mix(this.uEjeAntes.element(k) as unknown as THREE.Node<'vec4'>, this.uEjeAhora.element(k) as unknown as THREE.Node<'vec4'>, fase).xz;
-    If(x.y.lessThan(techo), () => {
+    If(x.y.lessThan(1.47), () => {
       let forma: THREE.Node<'vec3'> = vec3(PERFIL[0][1], PERFIL[0][2], PERFIL[0][3]);
       for (let k = 1; k < PERFIL.length; k++) {
         const [y, rx, rz, cz] = PERFIL[k];

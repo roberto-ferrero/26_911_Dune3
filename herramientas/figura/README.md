@@ -17,7 +17,8 @@ cp figura.bin.gz ../../src/escena/figura.bin
 python3 ver.py tfsc   # vistas previas con Cycles, `c` y `d` de cerca; con `relajada` al final, la otra pose
 ```
 
-La simulación de `src/tela/melena.ts` solo mueve las guías; cada hebra viaja con la suya y conserva su sitio en el mechón.
+El pelo va peinado hacia atrás y cae en bloque (`coleta`, en `armar.py`, da su ancho y su grosor a cada altura).
+La simulación de `src/tela/melena.ts` solo mueve las guías, y muy poco; cada hebra viaja con la suya y conserva su sitio en el mechón.
 Los movimientos involuntarios (respirar, balancearse, parpadear, mirar) no están en estos archivos: se calculan en `src/escena/vida.ts`.
 
 Si cambia la pose, hay que pasar los puntos de `puntos.json` a `CUERPO`, en `src/escena/figura.ts`, y revisar `PERFIL` en `src/tela/cuerpo.ts`.

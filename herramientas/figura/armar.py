@@ -1,5 +1,7 @@
 import numpy as np, json, gzip, sys
 from scipy.spatial import cKDTree
+from scipy.ndimage import gaussian_filter, minimum_filter
+from scipy.interpolate import RegularGridInterpolator
 import scipy.sparse as sp
 Z=np.load('malla.npz',allow_pickle=True); p=Z['p'].astype(np.float64); tri=Z['tri']; J={k:np.array(v) for k,v in json.loads(str(Z['J'])).items()}
 rng=np.random.default_rng(5)
@@ -113,37 +115,45 @@ def siembra(k,pr):
 arbol_i=np.where((p[:,1]>1.0)&(abs(p[:,0])<.3))[0]; arbol=cKDTree(p[arbol_i]); RAYA=.012
 def peinar(q0,n):
     """Dirección en que se peina cada raíz: desde la raya hacia los lados y atrás."""
-    k=len(q0); bb=(q0-o)@fr; lado=np.sign(q0[:,0]-RAYA); al=np.clip((bb+.02)/.09,0,1); d=np.outer(np.full(k,1.),-fr)*(1.05-.55*al)[:,None]+up*(.10*al)[:,None]; d[:,0]+=lado*(.35+.75*al)
+    k=len(q0); bb=(q0-o)@fr; lado=np.sign(q0[:,0]-RAYA); al=np.clip((bb+.02)/.09,0,1); d=np.outer(np.full(k,1.),-fr)*(1.05-.55*al)[:,None]+up*(.10*al)[:,None]; d[:,0]+=lado*(.16+.40*al)*np.clip((q0[:,2]+.135)/.05,0,1)
+    baja=np.clip((-.085-q0[:,2])/.045,0,1)[:,None]; d=d*(1-baja)-up*baja # por detrás, hacia la nuca
     d-=(d*n).sum(1,keepdims=True)*n; return d/np.linalg.norm(d,axis=1,keepdims=True)
-def crecer(q0,n,capa,largo,x_fin,z_fin):
-    k=len(q0); P=np.zeros((k,N,3)); P[:,0]=q0; q=q0.copy(); ds=largo/(N-1); v=peinar(q0,n)+n*.35; v/=np.linalg.norm(v,axis=1,keepdims=True)
-    for i in range(1,N):
-        t=i/(N-1); s_=t*largo; cae=np.clip(s_/.09,.12,1)[:,None]*.42; g=np.stack([(x_fin-q[:,0])*2.4*(s_>.07),np.full(k,-1.),(z_fin-q[:,2])*1.6*(s_>.07)],1)
-        v=v*(1-cae)+g*cae; v/=np.linalg.norm(v,axis=1,keepdims=True); q=q+v*ds[:,None]
-        for _ in range(3):
-            d,j=arbol.query(q); c=p[arbol_i[j]]; nn=n0[arbol_i[j]]; cp=capa*np.minimum(1,.12+s_/.045)*(1+.35*t); h=((q-c)*nn).sum(1); m=(h<cp)&(d<.09); q[m]+=nn[m]*(cp-h)[m][:,None]
-        v=(q-P[:,i-1]); v/=np.linalg.norm(v,axis=1,keepdims=True); P[:,i]=q
-    return P
-qg,ng=siembra(G,ar*df*(1+1.6*borde)); bg=(qg-o)@fr
-# Unos mechones de la sien caen por delante de la oreja, junto a la cara
-sien=(abs(qg[:,0])>.036)&(bg>.012); delante=sien&(rp.random(G)<.62)
-base_l=(qg[:,1]-1.225)+.15*np.clip((bg+.06)/.15,0,1)+rp.uniform(-.09,.05,G); base_l=np.where(delante,rp.uniform(.27,.42,G),base_l)
-capa=.007+.013*rp.random(G)**1.1; x_fin=np.where(delante,np.sign(qg[:,0])*rp.uniform(.085,.115,G),np.clip(qg[:,0]*1.0+rp.normal(.004,.034,G),-.105,.105)); z_fin=np.where(delante,rp.uniform(.0,.05,G),-.13)
-Pg=crecer(qg,ng,capa,base_l,x_fin,z_fin)
-q,nn=siembra(H,ar*df**1.4*(1+1.3*borde)); d,j=cKDTree(qg).query(q,k=4); w=1/(d+.004)**2; w/=w.sum(1,keepdims=True)
-cl=j[np.arange(H),np.where(rp.random(H)<.8,0,1)]; t=np.linspace(0,1,N)
-Dg=Pg-Pg[:,:1]; suave=(Dg[j]*w[...,None,None]).sum(1); mezclado=delante[j].any(1); suave[mezclado]=Dg[cl][mezclado]
-mechon=Dg[cl]+(qg[cl]-q)[:,None]*np.clip(t*1.4,0,1)[None,:,None]**.8
-k=(np.clip((t-.06)/.5,0,1)**.8)[None,:,None]*.97; P=q[:,None]+suave*(1-k)+mechon*k
-# ondas: cada mechón gira en hélice con su paso, y cada hebra se aparta un poco
-fg=rp.uniform(0,6.28,G); lam=rp.uniform(.075,.15,G); giro=rp.choice([-1,1],G); rizo=rp.uniform(.45,1.35,G)*np.where(delante,.75,1)
-Lg=base_l[cl][:,None]*t[None]; ph=fg[cl][:,None]+giro[cl][:,None]*Lg/lam[cl][:,None]*6.28+rp.normal(0,.3,(H,1))
-am=(np.clip((t-.1)/.6,0,1)**.9)[None]*(.019*rizo[cl])[:,None]; P[...,0]+=am*np.cos(ph); P[...,2]+=am*np.sin(ph)*.8; P[...,1]+=am*.35*np.sin(ph*1.0+1)
-gro=rp.gamma(2.2,.5,H)[:,None,None]; P+=rp.normal(0,1,(H,1,3))*(.0018+.0048*np.sin(np.pi*t[None,:,None]**.75))*gro*np.minimum(1,t[None,:,None]*5)
-# encrespado: ruido suave a lo largo, propio de cada hebra
-f1=rp.uniform(0,6.28,(H,3,1)); w1=rp.uniform(9,22,(H,3,1)); P+=(np.sin(w1*t[None,None]+f1)-np.sin(f1)).transpose(0,2,1)*(.0011*np.minimum(1,t*3))[None,:,None]
-suelta=np.where(rp.random(H)<.035)[0]; P[suelta]+=(rp.normal(0,.007,(len(suelta),1,3))+n0[arbol_i[arbol.query(q[suelta])[1]]][:,None]*.007)*t[None,:,None]**1.2
-corte=np.clip(1-rp.exponential(.09,H),.5,1); tt=corte[:,None]*t[None]*(N-1); i0=np.minimum(tt.astype(int),N-2); fr_=(tt-i0)[...,None]; I=np.arange(H)[:,None]; P=P[I,i0]*(1-fr_)+P[I,i0+1]*fr_
+# Espalda por debajo de la nuca, sin sus hoyos: donde descansa la melena
+rx=np.linspace(-.13,.13,27); ry=np.linspace(1.08,1.56,49); tras=arbol_i[(n0[arbol_i][:,2]<0)&(p[arbol_i,2]<-.02)]; dz,jz=cKDTree(p[tras][:,:2]).query(np.stack(np.meshgrid(rx,ry),-1).reshape(-1,2),k=6)
+esp=gaussian_filter(minimum_filter(p[tras][:,2][jz].min(1).reshape(49,27),(5,3)),(2.5,2)); espalda=RegularGridInterpolator((ry,rx),esp,bounds_error=False,fill_value=None)
+def coleta(u,w,y):
+    """Punto de la melena a la altura `y`: `u` de lado a lado, `w` de la espalda hacia fuera. Se estrecha en la nuca, se abre entre los hombros y acaba en redondo."""
+    W=np.interp(y,[1.12,1.17,1.22,1.27,1.33,1.40,1.47,1.52],[.040,.058,.069,.075,.074,.064,.056,.064]); D=np.interp(y,[1.12,1.2,1.3,1.40,1.47,1.52],[.010,.019,.028,.034,.038,.038])
+    x=u*W+.004*np.sin((y-1.1)*9); z=espalda(np.stack([np.clip(y,1.09,1.55),np.clip(x,-.12,.12)],-1)); z=np.minimum(z,-.100+.32*np.maximum(1.33-y,0)); z=np.minimum(z,np.interp(y,[1.36,1.42,1.47,1.52],[0,-.103,-.110,-.117]))
+    return np.stack([x,y,z-.004-D*np.sqrt(1-.8*u*u)*w],-1)
+def rango(x): return (np.argsort(np.argsort(x))+.5)/len(x)
+def melena(q0,n,u,w,fin,n_=N,M=44,K=22):
+    """De la raíz a la nuca por encima del cráneo, por detrás de la oreja, y de ahí a la espalda."""
+    k=len(q0); S=np.sign(q0[:,0]-RAYA); T=coleta(u,w,np.full(k,1.485)); A=np.stack([S*(.078+.006*w),1.606+.35*np.clip(q0[:,1]-1.60,0,.1),np.full(k,-.088)],1)
+    por=np.clip((q0[:,2]+.085)/.03,0,1)*np.clip(abs(q0[:,0]-RAYA)/.02,0,1); q=q0.copy(); X=[q0]; atras=np.clip((-.085-q0[:,2])/.045,0,1); v=peinar(q0,n)+n*.12*(1-atras)[:,None]; ya=np.zeros(k,bool); capa=.002+.006*w
+    for i in range(1,M):
+        por=np.where(q[:,2]<-.080,0,por); meta=A*por[:,None]+T*(1-por)[:,None]; g=meta-q; l=np.linalg.norm(g,axis=1); ya|=(np.linalg.norm(T-q,axis=1)<.013)|(q[:,1]<1.49); g/=np.maximum(l,1e-6)[:,None]
+        d,j=arbol.query(q); nn=n0[arbol_i[j]]; g=np.where((d<.03)[:,None],g-nn*np.minimum((g*nn).sum(1),0)[:,None],g); g/=np.maximum(np.linalg.norm(g,axis=1),1e-6)[:,None]
+        gira=np.maximum(.05+.23*min(1,i/9),.3*atras)[:,None]; v=v*(1-gira)+g*gira; v/=np.linalg.norm(v,axis=1,keepdims=True); r=q+v*.009; cp=capa*min(1,.15+i*.2)
+        for _ in range(2): d,j=arbol.query(r); nn=n0[arbol_i[j]]; h=((r-p[arbol_i[j]])*nn).sum(1); m=(h<cp)&(d<.05); r[m]+=nn[m]*(cp-h)[m][:,None]
+        q=np.where(ya[:,None],q,r); X.append(q)
+    X=np.stack(X,1); y0=np.minimum(q[:,1]-.012,1.475); ys=y0[:,None]+(fin-y0)[:,None]*np.linspace(0,1,K)[None]; C=coleta(np.repeat(u[:,None],K,1),np.repeat(w[:,None],K,1),ys); X=np.concatenate([X,C],1)
+    s_=np.concatenate([np.zeros((k,1)),np.cumsum(np.linalg.norm(np.diff(X,axis=1),axis=2),1)],1)+np.arange(M+K)*1e-9; m_=4*n_; x=np.linspace(0,1,m_); Y=np.stack([[np.interp(x*s_[a_,-1],s_[a_],X[a_,:,c]) for c in range(3)] for a_ in range(k)]).transpose(0,2,1)
+    for _ in range(40): Y[:,1:-1]+=.5*(.5*(Y[:,:-2]+Y[:,2:])-Y[:,1:-1])
+    return Y[:,np.round(np.linspace(0,m_-1,n_)).astype(int)],s_[:,-1]
+def sitio(q0):
+    """Lugar de cada raíz en la melena: su lado se conserva y lo de más arriba queda por fuera."""
+    u=2*rango(q0[:,0]+rp.normal(0,.012,len(q0)))-1; u=np.sin(u*np.pi/2)*.35+u*.65; w=rango(q0[:,1]-.25*q0[:,2]+rp.normal(0,.02,len(q0))); return u,w,1.155+.045*u*u+rp.normal(0,.009,len(q0))
+qg,ng=siembra(G,ar*df*(1+1.6*borde)); ug,wg,fg_=sitio(qg); Pg,base_l=melena(qg,ng,ug,wg,fg_)
+q,nn=siembra(H,ar*df**1.4*(1+1.3*borde)); u,w,fin=sitio(q); t=np.linspace(0,1,N); P,largo_=melena(q,nn,u,w,fin+rp.exponential(.016,H)-.012)
+# cada hebra va con la guía que cae a su lado, y se arrima a ella hacia la punta para que el pelo haga mechones
+cl=cKDTree(np.concatenate([qg*1.2,np.stack([ug*.10,wg*.04],1)],1)).query(np.concatenate([q*1.2,np.stack([u*.10,w*.04],1)],1))[1]
+P+=(Pg[cl]-P)*(.42*np.clip((t-.35)/.5,0,1)**1.2)[None,:,None]
+# una onda amplia que comparten las hebras vecinas: el pelo se mueve en bloque, sin rizos sueltos
+def onda(P,u,w,l,az_):
+    s_=l[:,None]*t[None]; ph=s_/.135*6.28+(1.1*u+1.3*w+az_)[:,None]; am=.0135*np.clip((t-.42)/.45,0,1)[None]; P[...,0]+=am*np.sin(ph); P[...,2]+=.45*am*np.cos(ph*.9)
+azg=rp.normal(0,.35,G); onda(Pg,ug,wg,base_l,azg); onda(P,u,w,largo_,azg[cl]+rp.normal(0,.08,H))
+P+=rp.normal(0,1,(H,1,3))*np.array([.0011,.0,.0008])*np.clip(t*3,0,1)[None,:,None]
 def fuera(P,m0,desde=2):
     f=P.reshape(-1,3); s=P.shape
     for _ in range(2):
@@ -154,17 +164,17 @@ P=fuera(P,.003)
 def recogido(P,tope):
     f=P.reshape(-1,3); d,j=arbol.query(f); nq=n0[arbol_i[j]]; h=((f-p[arbol_i[j]])*nq).sum(1); a_=tope+.2*np.clip((1.62-f[:,1])/.10,0,1); s_=.4*a_
     f-=nq*np.where(h>a_-s_,h-(a_-s_+s_*np.tanh((h-a_+s_)/s_)),0)[:,None]; return f.reshape(P.shape)
-P=recogido(P,.021)
-# solo los mechones de la sien pueden rozar la cara, y ninguno pasa por ojos, nariz o boca
+P=recogido(P,.010)
+# ninguna hebra pasa por la cara
 cara=np.where((p[:,1]>1.45)&(abs(p[:,0])<.12)&(p[:,2]>-.09)&(pelo<.2))[0]; centro_=cara[abs(p[cara,0])<.05]
 d1=cKDTree(p[cara]).query(P[:,4:].reshape(-1,3))[0].reshape(H,-1); d2=cKDTree(p[centro_]).query(P[:,2:].reshape(-1,3))[0].reshape(H,-1)
-cruza=((d2<.012).sum(1)>0)|(((d1<.006).sum(1)>0)&~delante[cl]); print('cruzan la cara',cruza.sum(),'de',H); P=P[~cruza]; cl=cl[~cruza]
+cruza=((d2<.012).sum(1)>0)|((d1<.007).sum(1)>0)|(np.abs(np.linalg.norm(np.diff(P,axis=1),axis=2)).max(1)>.045)|((((arbol.query(P[:,:9].reshape(-1,3))[0].reshape(H,-1))>.026)&(P[:,:9,2]>-.075)).sum(1)>0); frente=np.where((p[:,1]>1.5)&(p[:,2]>-.06)&(a-umbral<-.007)&(Z['ears']<.3))[0]; cruza|=(cKDTree(p[frente]).query(P[:,1:12].reshape(-1,3))[0].reshape(H,-1)<.0055).any(1); print('cruzan la cara',cruza.sum(),'de',H); P=P[~cruza]; cl=cl[~cruza]
 def remuestrear(P,n):
     N=P.shape[1]; x=np.linspace(0,N-1,n); i=np.minimum(x.astype(int),N-2); return P[:,i]*(1-(x-i))[None,:,None]+P[:,i+1]*(x-i)[None,:,None]
 # pelusa del nacimiento: cabello corto y fino que rompe la línea de la frente y las sienes
-HB=1500; pb=ar*np.clip(1-np.abs((a-umbral)[F].mean(1)-.004)/.012,0,1)*(df>.03); qb,nb=siembra(HB,pb); tb=np.linspace(0,1,N); lb=rp.uniform(.008,.045,HB)
-vb=peinar(qb,nb)+nb*rp.uniform(.15,.7,(HB,1))+rp.normal(0,.28,(HB,3)); vb/=np.linalg.norm(vb,axis=1,keepdims=True)
-PB=qb[:,None]+vb[:,None]*(lb[:,None]*tb[None])[...,None]+np.outer(lb*rp.uniform(-.1,.5,HB),tb**2)[...,None]*np.array([0,-1.,-.3]); PB=recogido(fuera(PB,.0012,1),.010)
+HB=900; pb=ar*np.clip(1-np.abs((a-umbral)[F].mean(1)-.004)/.012,0,1)*(df>.03); qb,nb=siembra(HB,pb); tb=np.linspace(0,1,N); lb=rp.uniform(.006,.020,HB)
+vb=peinar(qb,nb)+nb*rp.uniform(.04,.16,(HB,1))+rp.normal(0,.10,(HB,3)); vb/=np.linalg.norm(vb,axis=1,keepdims=True)
+PB=qb[:,None]+vb[:,None]*(lb[:,None]*tb[None])[...,None]+np.outer(lb*rp.uniform(0,.15,HB),tb**2)[...,None]*np.array([0,-1.,-.3]); PB=recogido(fuera(PB,.0008,1),.004)
 PX=np.concatenate([remuestrear(P,NG),remuestrear(PB,NG)]); clx=np.concatenate([cl,cKDTree(qg).query(qb)[1]]); fina=np.concatenate([np.zeros(len(P)),np.ones(HB)])
 orden=rp.permutation(len(PX)); PX,clx,fina=PX[orden],clx[orden],fina[orden]; PG=remuestrear(Pg,NG); print('hebras',len(PX),'guías',G,'largo',base_l.min().round(2),base_l.max().round(2))
 for y in (1.6,1.5,1.4,1.3,1.2,1.15): q=P.reshape(-1,3); q=q[abs(q[:,1]-y)<.01]; print('pelo',y,'x',np.percentile(q[:,0],[3,97]).round(3),'z',np.percentile(q[:,2],[3,50,97]).round(3))

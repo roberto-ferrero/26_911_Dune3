@@ -46,7 +46,7 @@ export class TelaViva {
     if (this.mallas.length) this.sim.liberar();
     this.melena?.liberar();
     this.sim = new SimuladorTela(completo ? vestuario(this.hilos) : unaTira(), this.viento, this.ajustesTela, this.mujer);
-    this.melena = new Melena(this.mujer.guias, this.mujer.pose, this.sim.cuerpo, this.viento);
+    this.melena = new Melena(this.mujer.guias, this.mujer.pose, this.viento);
     this.mujer.soltarMelena(this.melena.nodos());
     const luz = { haciaSol: this.haciaSol };
     const { gasa, raso } = this.sim.geometrias;
