@@ -2,9 +2,12 @@ import * as THREE from 'three/webgpu';
 import {
   Fn, If, abs, cross, dot, float, instanceIndex, instancedArray, int, length, max, min, sqrt, uniform, vec3, vec4,
 } from 'three/tsl';
-import { coser, situar, type Costura, type Pose } from '../escena/pose';
+import { coser, fijarAHueso, situar, type Costura, type Pose } from '../escena/pose';
 import { Cuerpo, chocar } from './cuerpo';
 import type { Parche } from './parches';
+
+/** Lleva un punto, en la pose alzada, a la superficie de una cabeza. */
+export type Asentar = (p: THREE.Vector3) => THREE.Vector3;
 import type { Viento } from './viento';
 
 /** Paso fijo de la simulación, en segundos. Pequeño para que la tela no se estire. */
@@ -48,12 +51,13 @@ export class SimuladorTela {
   readonly actual;
   readonly info;
 
-  private gasas: { todas: THREE.BufferAttribute; sinVelo: THREE.BufferAttribute };
   private uDensidad = uniform(0.035);
   private uPliegue = uniform(0.1);
   private uPasos = uniform(1);
   private cuerpo: Cuerpo;
   private costuras: Costura[];
+  private cosidas: Costura[]; // las de la mujer
+  private delVelo = new Set<number>();
   private destinos: THREE.StorageBufferNode<'vec4'>;
   private mover: THREE.ComputeNode;
   private inicio: THREE.ComputeNode;
@@ -72,7 +76,7 @@ export class SimuladorTela {
     const vecinos = new Uint32Array(n * V); // índice de cada vecino, o NADIE
     const largos = new Float32Array(n * V); // distancia a la que descansa
     const uv = new Float32Array(n * 2);
-    const indices = { gasa: [] as number[], raso: [] as number[] }, sinVelo: number[] = [];
+    const indices = { gasa: [] as number[], raso: [] as number[] };
     const banda = new Float32Array(n);
     const sujetas: number[] = [], puntos: THREE.Vector3[] = [];
     let base = 0;
@@ -83,7 +87,11 @@ export class SimuladorTela {
           const q = p.posicion(i, j);
           const sujeta = i === 0 || (p.dosExtremos && i === p.nu - 1);
           pos0.set([q.x, q.y, q.z, sujeta ? 0 : 1], k * 4);
-          if (sujeta) { sujetas.push(k); puntos.push(q); }
+          if (sujeta) {
+            if (i === 0 && p.nombre.startsWith('velo')) this.delVelo.add(sujetas.length);
+            sujetas.push(k);
+            puntos.push(q);
+          }
           banda[k] = p.banda;
           const u = (i / (p.nu - 1)) * p.largo;
           reposo.set([p.rigidez, p.tejido === 'raso' ? 0.15 : 1, u, p.peso], k * 4);
@@ -98,9 +106,7 @@ export class SimuladorTela {
           uv.set([i / (p.nu - 1), j / (p.nv - 1)], k * 2);
           if (i < p.nu - 1 && (p.cerrado || j < p.nv - 1)) {
             const d = j < p.nv - 1 ? 1 : 1 - p.nv;
-            const caras = [k, k + d, k + p.nv, k + d, k + p.nv + d, k + p.nv];
-            indices[p.tejido].push(...caras);
-            if (p.tejido === 'gasa' && !p.nombre.startsWith('velo')) sinVelo.push(...caras);
+            indices[p.tejido].push(k, k + d, k + p.nv, k + d, k + p.nv + d, k + p.nv);
           }
         }
       }
@@ -109,7 +115,7 @@ export class SimuladorTela {
 
     // Cada costura sigue a la piel o al vestido que tiene debajo
     this.cuerpo = new Cuerpo(mujer.pose);
-    this.costuras = coser(puntos, mujer.mallas, mujer.pose);
+    this.costuras = this.cosidas = coser(puntos, mujer.mallas, mujer.pose);
     this.destinos = instancedArray(sujetas.length, 'vec4');
     const bSujetas = instancedArray(new Uint32Array(sujetas), 'uint');
     const bBanda = instancedArray(banda, 'float');
@@ -237,11 +243,16 @@ export class SimuladorTela {
       return g;
     };
     this.geometrias = { gasa: geometria(indices.gasa), raso: geometria(indices.raso) };
-    this.gasas = { todas: this.geometrias.gasa.index!, sinVelo: new THREE.BufferAttribute(new Uint32Array(sinVelo), 1) };
   }
 
-  /** Enseña o esconde el velo de la cabeza, que se sigue simulando. */
-  ponerVelo(si: boolean) { this.geometrias.gasa.setIndex(si ? this.gasas.todas : this.gasas.sinVelo); }
+  /**
+   * Con el androide, el velo se cose a la coraza y la tela choca con una cabeza sin pelo.
+   * `asentar` lleva un punto a la superficie de la coraza; sin él, vuelve a la mujer.
+   */
+  cambiarCabeza(asentar: Asentar | null) {
+    this.costuras = this.cosidas.map((c, k) => (asentar && this.delVelo.has(k) ? fijarAHueso(asentar(c.alzada), 'head', this.mujer.pose) : c));
+    this.cuerpo.cambiarCabeza(asentar ? 'androide' : 'mujer');
+  }
 
   reiniciar() { this.reiniciarAntes = true; }
 

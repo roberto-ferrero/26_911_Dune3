@@ -31,8 +31,9 @@ Al acabar la pieza, la mujer baja los brazos. Todo se cambia en la sección Func
 
 ## La figura
 
-La sección Figura del panel cambia entre la mujer y un androide: coraza blanca sin pelo, cuello de silicona, placas en la nuca y clavículas de metal.
-Las dos comparten cuerpo, gesto y movimientos. El androide va sin velo, para que se vea la cabeza, y no simula el pelo. La elección se recuerda.
+La sección Figura del panel cambia entre la mujer y un androide: coraza blanca sin pelo, cuello de silicona, clavículas de metal y placas
+que bajan por la columna hasta meterse bajo el vestido.
+Las dos comparten cuerpo, gesto y movimientos. El androide lleva el velo cosido a la coraza y no simula el pelo. La elección se recuerda.
 
 ## Controles
 

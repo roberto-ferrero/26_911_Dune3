@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { attribute, float, mix, mx_noise_float, positionGeometry, vec3 } from 'three/tsl';
+import { attribute, float, mix, mx_noise_float, normalGeometry, normalize, output, positionGeometry, transformNormalToView, varying, vec3, vec4 } from 'three/tsl';
 import url from './androide.bin?url';
 import { leerComprimido } from '../recursos';
 import type { Pose } from './pose';
@@ -40,10 +40,17 @@ async function cargar() {
   return { coraza: malla('coraza'), cuello, tapada: parte('tapada') };
 }
 
+/**
+ * Con suavizado de bordes, un píxel que solo pisa la orilla de un triángulo toma sus datos de fuera de él, y en las aristas
+ * finas salen disparados: un brillo sin límite durante un fotograma. Así se leen siempre dentro.
+ */
+const dentro = <T extends 'vec3' | 'vec4'>(dato: THREE.Node<T>) =>
+  varying(dato).setInterpolation(THREE.InterpolationSamplingType.PERSPECTIVE, THREE.InterpolationSamplingMode.CENTROID) as unknown as THREE.Node<T>;
+
 /** Plástico blanco satinado y metal gris, según lo que diga cada punto. */
-function materialPiezas() {
+function materialPiezas(normal: THREE.Node<'vec3'>) {
   const m = new THREE.MeshPhysicalNodeMaterial({ clearcoatRoughness: 0.22 });
-  const a = attribute<'vec4'>('acabado', 'vec4'); // metal, tono, hueco y cuánto se abre al exterior
+  const a = dentro(attribute<'vec4'>('acabado', 'vec4')).clamp(0, 1); // metal, tono, hueco y cuánto se abre al exterior
   const p = positionGeometry;
   // Ni el plástico inyectado ni el metal cepillado brillan igual en toda la pieza
   const aguas = mx_noise_float(p.mul(38)).mul(0.6).add(mx_noise_float(p.mul(160)).mul(0.4));
@@ -55,17 +62,39 @@ function materialPiezas() {
   m.clearcoatNode = a.x.oneMinus().mul(a.z.oneMinus()).mul(0.4).mul(a.w);
   m.specularIntensityNode = a.w.mul(a.z.oneMinus());
   m.aoNode = a.w;
+  m.normalNode = transformNormalToView(normalize(dentro(normal)));
+  // Ningún reflejo pasa de aquí: por encima, el halo de la cámara lo convertiría en un destello
+  m.outputNode = vec4(output.rgb.clamp(0, 1.5), output.a);
   return m;
+}
+
+/**
+ * Lleva un punto a la superficie de la coraza, vista desde el centro de la cabeza. Todo, en la pose alzada.
+ * Basta el vértice más cercano a esa dirección: están a menos de dos milímetros unos de otros.
+ */
+function asentarEn(coraza: THREE.BufferGeometry) {
+  const CENTRO = new THREE.Vector3(0, 1.605, -0.055), SEPARA = 0.0015;
+  const p = coraza.attributes.position.array, q = new THREE.Vector3();
+  return (punto: THREE.Vector3) => {
+    // De lado a lado abarca algo menos que sobre el pelo: las puntas quedan encima de los discos
+    const hacia = punto.clone().sub(CENTRO), giro = -0.1 * Math.atan2(hacia.x, hacia.y);
+    hacia.set(hacia.x * Math.cos(giro) + hacia.y * Math.sin(giro), hacia.y * Math.cos(giro) - hacia.x * Math.sin(giro), hacia.z).normalize();
+    let mejor = -1, radio = 0;
+    for (let i = 0; i < p.length; i += 3) {
+      const largo = q.set(p[i], p[i + 1], p[i + 2]).sub(CENTRO).length(), c = q.dot(hacia) / largo;
+      if (c > mejor) { mejor = c; radio = largo; }
+    }
+    return hacia.multiplyScalar(radio + SEPARA).add(CENTRO);
+  };
 }
 
 /** La coraza va fija a la cabeza; las piezas del cuello se doblan con él. */
 export async function crearAndroide(pose: Pose) {
   const { coraza, cuello, tapada } = await cargar();
-  const cabeza = new THREE.Mesh(coraza, materialPiezas());
+  const cabeza = new THREE.Mesh(coraza, materialPiezas(normalGeometry));
   cabeza.matrixAutoUpdate = false;
-  const material = materialPiezas(), cuerpo = pose.nodos();
+  const cuerpo = pose.nodos(), material = materialPiezas(cuerpo.normal);
   material.positionNode = cuerpo.posicion;
-  material.normalNode = THREE.TSL.transformNormalToView(THREE.TSL.normalize(cuerpo.normal));
   const collar = new THREE.Mesh(cuello, material);
   const grupo = new THREE.Group();
   grupo.name = 'androide';
@@ -78,6 +107,7 @@ export async function crearAndroide(pose: Pose) {
     grupo,
     /** Vértices de la piel que quedan bajo la coraza. */
     tapada,
+    asentar: asentarEn(coraza),
     actualizar() {
       cabeza.matrix.copy(pose.desdeAlzada[pose.hueso('head')]);
       cabeza.matrixWorldNeedsUpdate = true;

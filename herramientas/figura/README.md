@@ -32,7 +32,7 @@ cp androide.bin.gz ../../src/escena/androide.bin
 
 La coraza es la propia cabeza de la figura sin orejas, con los ojos cerrados y alisada. Las juntas y el borde se dibujan de perfil, en los píxeles
 de la lámina de referencia; `GIRO`, `PIXEL` y `DESDE` ajustan esa lámina al perfil de la cara, y hay que recalcularlos si la cara cambia.
-Las placas del cuello se levantan sobre la piel y se doblan con ella.
+Las placas del cuello y de la columna se levantan sobre la piel y se doblan con ella. Por debajo de la cintura van más finas, para no asomar por el vestido.
 
 Si cambia la pose, hay que pasar los puntos de `puntos.json` a `CUERPO`, en `src/escena/figura.ts`, y revisar `PERFIL` en `src/tela/cuerpo.ts`.
 El recorte del vestido, `abierto`, está repetido en `armar.py` y en `mujer.ts`: los dos deben coincidir.

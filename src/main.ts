@@ -67,7 +67,7 @@ async function iniciar() {
   }
   const ponerFigura = async (id: IdFigura) => {
     await mujer.ponerFigura(id);
-    tela?.descubrir(mujer.figura === 'androide');
+    tela?.cambiarCabeza(mujer.coraza);
   };
   await ponerFigura(elegirFigura(params.get('figura'))).catch(console.error); // si falla, se queda la mujer
 
@@ -96,7 +96,7 @@ async function iniciar() {
   const funcion = new Funcion(musica, mujer.pose, tela?.viento ?? null, orbita, opciones);
   funcion.modo = enEditor ? 'editor' : 'portada';
 
-  if (params.has('prueba')) Object.assign(window, { prueba: { tela, renderer, raton, control, mujer, musica, funcion, orbita } });
+  if (params.has('prueba')) Object.assign(window, { prueba: { tela, renderer, raton, control, mujer, musica, funcion, orbita, dibujar } });
 
   const contador = new Contador();
   const panel = crearPanel({

@@ -363,13 +363,15 @@ def disco(lado):
           [*((lambda v, s=s: con_lado(plano(v), np.array(s)), (0,)) for s in HUECOS), (hueco, (.7 * MM, 1.1 * MM))], r=2.6 * MM, muro=16 * MM, sombra=lambda v: (hueco(v) < .95 * MM).astype(float))
 disco(1)
 disco(-1)
+# Fondo tras la articulación: sin orejas, por ahí se vería el otro lado al agachar la cabeza
+TRASERO = redondear([(1570, 640), (1700, 640), (1690, 735), (1650, 790), (1570, 790)], 14)
+pieza('coraza', esfera, t, lambda v: np.minimum(poligono(lamina(v), TRASERO) * PIXEL, abs(v[:, 0]) - .03), lambda v: -7 * MM + 0 * v[:, 0], FONDO, muro=0)
 
-# --- piel del cuello, más fina, con la que se cortan las demás piezas
-cuello = (p[:, 1] > 1.33) & (p[:, 1] < 1.60) & (abs(p[:, 0]) < .13) & (orejas < .1) & (boca_dentro < .3)
+# --- piel del cuello y del centro de la espalda, más fina, con la que se cortan las demás piezas
+cuello = ((p[:, 1] > 1.33) | ((p[:, 1] > 1.02) & (abs(p[:, 0]) < .06) & (p[:, 2] < -.02))) & (p[:, 1] < 1.60) & (abs(p[:, 0]) < .13) & (orejas < .1) & (boca_dentro < .3)
 B = np.concatenate([p, normales(p, tri), q, W], 1)
 tc, B = recortar(tri, cuello, B)
 B, tc = subdividir(B, tc)
-lomo = B[:, 2] < -.045
 
 def en_piel(*puntos):
     """Lleva unos puntos a la piel más cercana."""
@@ -379,7 +381,7 @@ def en_piel(*puntos):
 # Articulación de la mandíbula, bajo el disco: un hueco oscuro, la horquilla y su tapa
 FONDO_BIELA = redondear([(1600, 700), (1722, 676), (1728, 712), (1700, 752), (1676, 850), (1600, 868), (1590, 800), (1606, 758)], 14)
 HORQUILLA = redondear([(1668, 690), (1720, 676), (1722, 712), (1696, 748), (1680, 800), (1664, 850), (1636, 852), (1652, 800), (1664, 740)], 14)
-TAPA = redondear([(1632, 680), (1694, 676), (1692, 740), (1676, 768), (1650, 836), (1616, 852), (1606, 812), (1626, 764)], 14)
+TAPA = redondear([(1656, 684), (1694, 676), (1692, 740), (1676, 768), (1650, 836), (1616, 852), (1606, 812), (1632, 758)], 14)
 CLAVICULA = redondear([(.0100, 1.3925), (.0100, 1.4085), (.0190, 1.4145), (.0330, 1.4205), (.0600, 1.4315), (.0885, 1.4445), (.0850, 1.4330), (.0600, 1.4165), (.0400, 1.4070), (.0280, 1.3970), (.0190, 1.3905)], .004)
 ARISTA = np.array([(.010, 1.4030), (.022, 1.4080), (.034, 1.4140), (.060, 1.4255), (.088, 1.4400)])
 de_frente = lambda v: np.stack([abs(v[:, 0]), v[:, 1]], 1)
@@ -423,20 +425,54 @@ def posterior(v): return np.stack([v[:, 0] / PIXEL, (ALTO_NUCA - v[:, 1]) / (PIX
 espejo = lambda P: P + [(-x, y) for x, y in P[::-1]]
 def placa(P):
     P = redondear(espejo(P)[1 if P[0][0] == 0 else 0:], 9)
-    return lambda v: np.minimum(poligono(posterior(v), P) * PIXEL * .95, -.045 - v[:, 2])
-tp, Bp = recortar(tc, B[:, 2] < -.04, B)
+    return lambda v: np.minimum(poligono(posterior(v), P) * PIXEL * .95, -.03 - v[:, 2])
+tp, Bp = recortar(tc, B[:, 2] < -.025, B)
 liso = lambda h: lambda v: h * MM + 0 * v[:, 0]
-pieza('cuello', Bp, tp, placa([(0, 730), (70, 735), (74, 900), (84, 1060), (52, 1122), (0, 1128)]), liso(.9), FONDO, r=.8 * MM)
+
+# La columna se hunde entre los omóplatos: las placas no bajan al surco, lo cubren
+alturas = np.arange(1.03, 1.5, .01)
+flanco = np.array([Bp[(abs(Bp[:, 1] - y) < .012) & (abs(abs(Bp[:, 0]) - .034) < .007), 2].mean() for y in alturas])
+def surco_dorsal(v):
+    hondo = np.clip(v[:, 2] - np.interp(v[:, 1], alturas, flanco), 0, 9 * MM)
+    return hondo * (1 - rampa(.026, .038, abs(v[:, 0]))) * rampa(1.10, 1.17, v[:, 1])
+
+# Fuelle oscuro bajo el borde trasero de la coraza: tapa el hueco que se abre cuando agacha la cabeza.
+# La coraza va fija a la cabeza y la nuca se queda atrás: el fuelle se hunde donde, al agacharla, asomaría por ella
+def hueco_coraza(P):
+    d, i = cKDTree(esfera[:, :3]).query(P)
+    hasta = GROSOR - 1.4 * MM - ((P - esfera[i, :3]) * esfera[i, 3:6]).sum(1)
+    return np.where(borde(P) > -1 * MM, hasta, 1.)
+tf, F = recortar(tc, (B[:, 1] > 1.46) & (B[:, 2] < 0), B)
+kh = E['huesos'].index('head')
+(pa, ra_), (pb, rb) = ((np.array(E[x]['pos'][kh]), np.array(E[x]['rot'][kh])) for x in ('alzada', 'relajada'))
+def agachar(Q): return (Q - pb) @ (rb @ ra_.T) + pa  # la pose relajada, vista desde la cabeza
+agachada = agachar(F[:, 6:9])
+libre = np.min([hueco_coraza(F[:, :3]), hueco_coraza(agachada), np.full(len(F), .8 * MM)], 0)
+arbol = cKDTree(F[:, :3])
+def alto_fuelle(v):
+    d, i = arbol.query(v, 6)
+    w = 1 / (d + .2 * MM)
+    return (libre[i] * w).sum(1) / w.sum(1)
+def fuelle(v): return np.min([borde(v), 34 * MM - borde(v), (lamina(v)[:, 0] - 1645) * PIXEL], 0)
+pieza('cuello', F, tf, fuelle, alto_fuelle, FONDO, r=.3 * MM, muro=1 * MM)
+
+# Quince vértebras en galón, de la nuca a la cintura. Las últimas, más finas, se meten bajo el vestido
+PASO, ANCHOS = 86, (80, 84, 90, 92, 89, 87, 85, 82, 79, 76, 73, 70, 66, 62, 58)
+abajo = 772 + PASO * len(ANCHOS)
+pieza('cuello', Bp, tp, placa([(0, 730), (70, 735), (74, 900), (78, 1060), (70, 1400), (50, abajo), (0, abajo)]), lambda v: .9 * MM + surco_dorsal(v), FONDO, r=.8 * MM)
 pieza('cuello', Bp, tp, placa([(0, 668), (70, 672), (88, 704), (86, 760), (64, 768), (40, 822), (0, 822)]), liso(3.2), GRIS, r=1.4 * MM)
 pieza('cuello', Bp, tp, placa([(0, 712), (56, 712), (47, 742), (0, 742)]), liso(4.4), GRIS, r=1. * MM, afinar=True)
-for y0, w0, w1 in ((772, 80, 82), (858, 84, 88), (944, 90, 96)):  # tres vértebras en galón
+for k, w0 in enumerate(ANCHOS):
+    y0, w1 = 772 + PASO * k, w0 + (4 if k < 3 else -1)
     P = [(0, y0 + 64), (34, y0 + 64), (w0 - 16, y0 + 4), (w0, y0), (w1, y0 + 66), (42, y0 + 142), (0, y0 + 142)]
-    pieza('cuello', Bp, tp, placa(P), lambda v, y0=y0: 2.2 * MM + 2.2 * MM * np.clip((posterior(v)[:, 1] - y0) / 138, 0, 1), BLANCO, r=1.2 * MM, afinar=True)
+    grueso = 1.3 + .9 * np.clip((12 - k) / 4, 0, 1)
+    # Pasado el escote, la última se hunde en la piel: si no, su canto atravesaría el corpiño
+    pieza('cuello', Bp, tp, placa(P), lambda v, y0=y0, g=grueso: g * MM * (1 + np.clip((posterior(v)[:, 1] - y0) / 138, 0, 1)) + surco_dorsal(v) - 16 * MM * rampa(2048, 2110, posterior(v)[:, 1]), BLANCO, r=1.2 * MM, afinar=True)
 for lado in (1, -1):
     P = redondear([(104 * lado, 1018), (54 * lado, 1084), (46 * lado, 1124), (178 * lado, 1104), (172 * lado, 1076), (128 * lado, 990), (110 * lado, 985)], 10)
     ala = lambda v: np.minimum(poligono(posterior(v), P) * PIXEL, -.03 - v[:, 2])
     alt, corte, som = tornillo(en_piel((lado * 108 * PIXEL, ALTO_NUCA - (1062 - 690) * PIXEL * .93, -.1))[0], 2.2 * MM)
-    pieza('cuello', Bp, tp, ala, lambda v: 3. * MM + alt(v), BLANCO, [corte], r=1.4 * MM, sombra=som, afinar=True)
+    pieza('cuello', Bp, tp, ala, lambda v: 4.6 * MM + surco_dorsal(v) + alt(v), BLANCO, [corte], r=1.4 * MM, sombra=som, afinar=True)
 
 # ---------------------------------------------------------------- unir y oscurecer los huecos
 
@@ -448,8 +484,9 @@ def juntar(lista):
     return [np.concatenate(x) for x in partes]
 C, N = juntar(piezas['coraza']), juntar(piezas['cuello'])
 # La piel que tapa la coraza sobra
-tapada = (p[:, 1] > 1.48) & (abs(p[:, 0]) < .12) & ((borde(p) > 5 * MM) | (orejas > .25))
-piel = tri[~tapada[tri].any(1) & (p[tri][:, :, 1] > 1.2).all(1)]
+asoma = (fuelle(p) > 1 * MM) & (hueco_coraza(agachar(q)) < -.6 * MM)  # atravesaría la coraza al agachar la cabeza
+tapada = (p[:, 1] > 1.48) & (abs(p[:, 0]) < .12) & ((borde(p) > 5 * MM) | asoma | (orejas > .25))
+piel = tri[~tapada[tri].any(1) & (p[tri][:, :, 1] > 1.).all(1)]
 
 def cielo(v, n, rayos=36, lejos=.045):
     """Parte del cielo que ve cada punto, entre todas las piezas y la piel."""
@@ -496,7 +533,7 @@ def seguido(x):
     d = np.where(d < 0, -2 * d - 1, 2 * d)
     return np.concatenate([d & 255, d >> 8 & 255, d >> 16]).astype('u1')
 
-LO, HI = np.array([-.2, 1.3, -.25]), np.array([.2, 1.8, .15])
+LO, HI = np.array([-.2, 1., -.25]), np.array([.2, 1.8, .15])
 sitio = lambda x: np.clip(np.round((x - LO) / (HI - LO) * 65535), 0, 65535)
 giro = lambda x: np.clip(np.round(x * 2047), -2047, 2047)
 byte = lambda x: np.round(np.clip(x, 0, 1) * 255)

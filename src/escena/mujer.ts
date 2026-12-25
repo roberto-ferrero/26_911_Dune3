@@ -268,6 +268,8 @@ export async function crearMujer(pelo = 1) {
       melena.material = materialPelo(haciaSol, pose, hebra);
     },
     get figura() { return cual; },
+    /** Lleva un punto a la coraza del androide; con la mujer, `null`. */
+    get coraza() { return cual === 'androide' && androide ? androide.asentar : null; },
     /** Cambia entre la mujer y el androide. Las piezas del androide se cargan la primera vez que se pide. */
     async ponerFigura(id: IdFigura) {
       const anterior = cual;

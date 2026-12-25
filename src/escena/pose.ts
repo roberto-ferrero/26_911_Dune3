@@ -220,6 +220,13 @@ export function coser(puntos: THREE.Vector3[], mallas: THREE.BufferGeometry[], p
   });
 }
 
+/** Una costura rígida: un punto, dado en la pose alzada, que va con un solo hueso. */
+export function fijarAHueso(punto: THREE.Vector3, hueso: string, pose: Pose): Costura {
+  const k = pose.hueso(hueso);
+  const relajada = pose.conHueso(k, punto.toArray(), new THREE.Vector3()).applyMatrix4(pose.desdeRelajada[k].clone().invert());
+  return { alzada: punto, relajada, huesos: [k], pesos: [1] };
+}
+
 /** Posición actual de una costura. */
 export function situar(c: Costura, pose: Pose, destino: THREE.Vector3) {
   destino.set(0, 0, 0);

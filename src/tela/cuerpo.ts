@@ -18,25 +18,41 @@ const TRONCO: [number, string][] = [[1, 'cuerpo'], [1.16, 'spine03'], [1.4, 'spi
 export type Variable<T> = THREE.VarNode<T, THREE.Node<T>>;
 type Punto = readonly number[];
 const { hombro, codo, muneca, nudillo, punta } = CUERPO;
-/** Brazos, cabeza y melena: extremo a, extremo b, radio y hueso al que va unido cada extremo. */
-const CAPSULAS: [Punto, Punto, number, string, string][] = [
-  ...([['izq', '.L'], ['der', '.R']] as const).flatMap(([s, l]): [Punto, Punto, number, string, string][] => [
+type Capsula = [Punto, Punto, number, string, string];
+/** Extremo a, extremo b, radio y hueso al que va unido cada extremo. */
+const BRAZOS: Capsula[] = (
+  [['izq', '.L'], ['der', '.R']] as const).flatMap(([s, l]): Capsula[] => [
     [hombro[s], codo[s], 0.052, `upperarm01${l}`, `lowerarm01${l}`], [codo[s], muneca[s], 0.044, `lowerarm01${l}`, `wrist${l}`],
     [muneca[s], nudillo[s], 0.036, `wrist${l}`, `wrist${l}`], [nudillo[s], punta[s], 0.022, `wrist${l}`, `wrist${l}`],
-  ]),
-  [[0, 1.6, -0.02], [0, 1.59, -0.075], 0.112, 'head', 'head'],
-  [[0, 1.5, -0.11], [0, 1.2, -0.135], 0.088, 'neck02', 'spine01'],
-];
+  ]);
+/** Las dos figuras llevan el mismo número de cápsulas: el sombreador es el mismo y solo cambian los datos. */
+const CABEZAS = {
+  // Cabeza con pelo y melena. La tercera, sin radio, no toca nada
+  mujer: [
+    [[0, 1.6, -0.02], [0, 1.59, -0.075], 0.112, 'head', 'head'],
+    [[0, 1.5, -0.11], [0, 1.2, -0.135], 0.088, 'neck02', 'spine01'],
+    [[0, 1.6, -0.02], [0, 1.59, -0.075], 0, 'head', 'head'],
+  ],
+  // Cráneo, cara y cuello con sus placas, ajustados a la coraza
+  androide: [
+    [[0, 1.617, -0.058], [0, 1.589, -0.064], 0.089, 'head', 'head'],
+    [[0, 1.612, -0.094], [0, 1.575, 0], 0.074, 'head', 'head'],
+    [[0, 1.5, -0.045], [0, 1.38, -0.06], 0.068, 'neck02', 'spine01'],
+  ],
+} satisfies Record<string, Capsula[]>;
+const CUANTAS = BRAZOS.length + CABEZAS.mujer.length;
 
 /**
  * Las cápsulas al empezar y al acabar el fotograma. Dentro de él avanzan con cada
  * paso de la simulación: si saltaran de golpe, lanzarían la tela como un latigazo.
  */
 export class Cuerpo {
-  private antes = CAPSULAS.flatMap(() => [new THREE.Vector4(), new THREE.Vector4()]);
-  private ahora = CAPSULAS.flatMap(() => [new THREE.Vector4(), new THREE.Vector4()]);
+  private capsulas: Capsula[] = [...BRAZOS, ...CABEZAS.mujer];
+  private antes = Array.from({ length: CUANTAS * 2 }, () => new THREE.Vector4());
+  private ahora = Array.from({ length: CUANTAS * 2 }, () => new THREE.Vector4());
   readonly uAntes = uniformArray(this.antes, 'vec4');
   readonly uAhora = uniformArray(this.ahora, 'vec4');
+  private uRadios = uniformArray(this.capsulas.map(([, , r]) => r), 'float');
 
   // Balanceo del tronco: cuánto se ha ido hacia los lados cada altura
   private ejeAntes = TRONCO.map(() => new THREE.Vector4());
@@ -49,6 +65,13 @@ export class Cuerpo {
     this.mover();
   }
 
+  cambiarCabeza(cual: keyof typeof CABEZAS) {
+    this.capsulas = [...BRAZOS, ...CABEZAS[cual]];
+    this.uRadios.array = this.capsulas.map(([, , r]) => r);
+  }
+
+  radio(k: number) { return this.uRadios.element(k) as unknown as THREE.Node<'float'>; }
+
   mover() {
     const p = new THREE.Vector3();
     TRONCO.forEach(([y, hueso], k) => {
@@ -56,7 +79,7 @@ export class Cuerpo {
       this.pose.conHueso(this.pose.hueso(hueso), [0, y, 0], p);
       this.ejeAhora[k].set(p.x, 0, p.z, 0);
     });
-    CAPSULAS.forEach(([a, b, , ha, hb], k) => {
+    this.capsulas.forEach(([a, b, , ha, hb], k) => {
       for (const [i, punto, hueso] of [[k * 2, a, ha], [k * 2 + 1, b, hb]] as const) {
         this.antes[i].copy(this.ahora[i]);
         this.pose.conHueso(this.pose.hueso(hueso), punto, p);
@@ -109,14 +132,15 @@ const CAJAS = [
 export function chocar(x: Variable<'vec3'>, roce: Variable<'float'>, cuerpo: Cuerpo, fase: THREE.Node<'float'>) {
   cuerpo.fueraDelTronco(x, fase, 0.008, () => { roce.assign(0.35); });
 
-  for (const [k, [, , radio]] of CAPSULAS.entries()) {
+  for (let k = 0; k < CUANTAS; k++) {
+    const radio = cuerpo.radio(k);
     const e0 = cuerpo.extremo(k * 2, fase);
     const e = cuerpo.extremo(k * 2 + 1, fase).sub(e0).toVar();
     const t = dot(x.sub(e0), e).div(dot(e, e)).clamp(0, 1);
     const h = x.sub(e0.add(e.mul(t))).toVar();
     const dist = max(length(h), 1e-5).toVar();
     If(dist.lessThan(radio), () => {
-      x.addAssign(h.div(dist).mul(float(radio).sub(dist)));
+      x.addAssign(h.div(dist).mul(radio.sub(dist)));
       roce.assign(0.35);
     });
   }
