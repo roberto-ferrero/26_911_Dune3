@@ -9,3 +9,11 @@ export async function leerRecurso(url: string): Promise<Uint8Array<ArrayBuffer>>
   if (!r.ok) throw new Error(`No se ha podido cargar ${url} (${r.status})`);
   return new Uint8Array(await r.arrayBuffer());
 }
+
+/** Lo mismo, para un archivo comprimido con gzip. */
+export async function leerComprimido(url: string): Promise<ArrayBuffer> {
+  const datos = await leerRecurso(url);
+  // Algunos servidores lo entregan ya descomprimido
+  if (datos[0] !== 0x1f || datos[1] !== 0x8b) return datos.buffer;
+  return new Response(new Blob([datos]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}

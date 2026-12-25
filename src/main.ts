@@ -9,7 +9,7 @@ import { crearFachada } from './escena/fachada';
 import { crearImagen } from './escena/imagen';
 import { crearLuz } from './escena/luz';
 import { completarAo } from './escena/materiales';
-import { crearMujer, crearTelasProvisionales } from './escena/mujer';
+import { crearMujer, crearTelasProvisionales, elegirFigura, type IdFigura } from './escena/mujer';
 import { crearMultitud } from './escena/multitud';
 import { crearPlataforma } from './escena/plataforma';
 import { crearPlaza } from './escena/plaza';
@@ -19,6 +19,7 @@ import { leerOpciones } from './experiencia/opciones';
 import { Musica } from './musica/musica';
 import { Raton } from './tela/raton';
 import { TelaViva } from './tela/telaViva';
+import { Contador } from './ui/contador';
 import { Flechas } from './ui/flechas';
 import { crearPanel } from './ui/panel';
 import { anunciar, crearPortada } from './ui/portada';
@@ -64,6 +65,11 @@ async function iniciar() {
     escena.add(tela.grupo);
     telas.visible = false;
   }
+  const ponerFigura = async (id: IdFigura) => {
+    await mujer.ponerFigura(id);
+    tela?.descubrir(mujer.figura === 'androide');
+  };
+  await ponerFigura(elegirFigura(params.get('figura'))).catch(console.error); // si falla, se queda la mujer
 
   const imagen = crearImagen(renderer, escena, calidad.muestras);
 
@@ -92,8 +98,11 @@ async function iniciar() {
 
   if (params.has('prueba')) Object.assign(window, { prueba: { tela, renderer, raton, control, mujer, musica, funcion, orbita } });
 
+  const contador = new Contador();
   const panel = crearPanel({
     control,
+    figura: { leer: () => mujer.figura, poner: ponerFigura },
+    contador,
     luz,
     capas: { multitud: multitud.grupo },
     tela: tela && flechas && { viva: tela, flechas },
@@ -219,6 +228,7 @@ async function iniciar() {
     const real = Math.max(0, (ahora - antes) / 1000);
     const dt = Math.min(0.05, real);
     antes = ahora;
+    contador.contar(real);
     if (ritmo.medir(real)) { ajustarPixeles(); recolocar(); }
     if (funcion.modo === 'funcion') {
       if (musica.acabada && mujer.pose.gesto < 0.01) volverAPortada();

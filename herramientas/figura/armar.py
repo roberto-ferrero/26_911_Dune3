@@ -34,7 +34,7 @@ def abierto(q):
     return np.where(z<-.03,np.where(y>1.085,ancho-x,-.05),np.maximum(y-1.392-1.6*np.maximum(x-.04,0)**1.5,-.05)-3*np.maximum(x-.12,0))
 # --- piel
 vis=(p[:,1]>1.03)&((abierto(p)>-.025)|(hombro_>.60)|(p[:,1]>1.44))&(Z['inside_mouth']<.95)
-ps,ts,us=recorta(p,tri,vis)
+ps,ts,us=recorta(p,tri,vis); np.save('piel.npy',us)  # la usa androide.py
 at=np.stack([Z['lips'],Z['fingernails'],Z['eyelids'],pelo],1)[us]
 # --- cuerpo del vestido: torso y brazos hasta la muñeca, suavizado y algo separado de la piel
 hombro=abs(p[:,0])

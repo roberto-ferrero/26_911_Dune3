@@ -4,6 +4,7 @@ import {
   normalGeometry, normalView, positionGeometry, positionLocal, positionWorld, pow, select, smoothstep, sqrt, step, transformNormalToView, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import { melenaQuieta } from '../tela/melena';
+import { crearAndroide } from './androide';
 import { CUERPO, cargarFigura, type Figura } from './figura';
 import { mat } from './materiales';
 import { Pose } from './pose';
@@ -39,9 +40,11 @@ const relieve = (cuerpo: ReturnType<Pose['nodos']>, altura: (p: THREE.Node<'vec3
   return transformNormalToView(normalize(normalize(cuerpo.normal).sub(cuerpo.giro.mul(g.sub(n.mul(dot(g, n)))))));
 })();
 
-function materialPiel(haciaSol: THREE.UniformNode<'vec3', THREE.Vector3>, pose: Pose) {
+/** `silicona` vale 1 en el androide: una piel lisa y de un solo tono, sin poros, pecas ni sangre. */
+function materialPiel(haciaSol: THREE.UniformNode<'vec3', THREE.Vector3>, pose: Pose, silicona: THREE.UniformNode<'float', number>) {
   const m = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.5, clearcoat: 0.2, clearcoatRoughness: 0.34, sheen: 0.35, sheenRoughness: 0.55, sheenColor: new THREE.Color(0.75, 0.5, 0.4) });
-  const zonas = attribute<'vec4'>('zonas', 'vec4'); // labios, uñas, párpados, cuero cabelludo
+  const viva = silicona.oneMinus();
+  const zonas = attribute<'vec4'>('zonas', 'vec4').mul(viva); // labios, uñas, párpados, cuero cabelludo
   const cielo = attribute<'float'>('cielo', 'float'); // cuánto se abre cada punto al exterior
   const p = positionGeometry;
   const cuerpo = pose.nodos(true);
@@ -72,15 +75,16 @@ function materialPiel(haciaSol: THREE.UniformNode<'vec3', THREE.Vector3>, pose: 
   c = mix(c, vec3(0.255, 0.125, 0.09), zonas.z.mul(0.5));
   // Cuero cabelludo: solo se entrevé entre las hebras
   c = mix(c, vec3(0.05, 0.028, 0.02), smoothstep(0.25, 1, zonas.w).mul(mx_noise_float(p.mul(310)).mul(0.25).add(0.7)));
+  c = mix(c, vec3(0.55, 0.3, 0.2), silicona);
   // Los huecos no se ven negros: la luz que rebota dentro de la piel los tiñe de rojo
   const hueco = cielo.oneMinus();
-  c = c.mul(mix(vec3(1), vec3(0.62, 0.36, 0.3), hueco.mul(0.85)));
-  m.colorNode = c.mul(mx_noise_float(p.mul(900)).mul(0.07).add(1));
+  c = c.mul(mix(vec3(1), mix(vec3(0.62, 0.36, 0.3), vec3(0.7, 0.58, 0.52), silicona), hueco.mul(0.85)));
+  m.colorNode = c.mul(mx_noise_float(p.mul(900)).mul(0.07).mul(viva).add(1));
   m.aoNode = cielo.mul(0.85).add(0.15);
 
   // Más brillo en frente, nariz, párpados y labios; mate en las mejillas
-  const grasa = mancha(0, 1.655, 0.045, 0.045).add(mancha(0, 1.59, 0.06, 0.028)).add(mancha(0, 1.51, 0.045, 0.018)).clamp(0, 1);
-  m.roughnessNode = float(0.56).sub(grasa.mul(0.12)).sub(zonas.x.mul(0.2)).sub(zonas.y.mul(0.24)).add(moteado.sub(0.5).mul(0.12)).add(zonas.w.mul(0.4));
+  const grasa = mancha(0, 1.655, 0.045, 0.045).add(mancha(0, 1.59, 0.06, 0.028)).add(mancha(0, 1.51, 0.045, 0.018)).clamp(0, 1).mul(viva);
+  m.roughnessNode = float(0.56).sub(grasa.mul(0.12)).sub(zonas.x.mul(0.2)).sub(zonas.y.mul(0.24)).add(moteado.sub(0.5).mul(0.12)).add(zonas.w.mul(0.4)).sub(silicona.mul(0.1));
   m.clearcoatNode = zonas.w.oneMinus().mul(grasa.mul(0.25).add(zonas.x.mul(0.5)).add(0.1)).mul(cielo);
   m.specularIntensityNode = zonas.w.mul(-0.9).add(1).mul(cielo);
   // Poros, arrugas finas y el relieve suave que rompe el brillo liso del plástico
@@ -88,12 +92,12 @@ function materialPiel(haciaSol: THREE.UniformNode<'vec3', THREE.Vector3>, pose: 
     const poros = mx_noise_float(q.mul(1250)).mul(0.000045);
     const fino = mx_noise_float(q.mul(420)).mul(0.00007);
     const ancho = mx_noise_float(q.mul(95)).mul(0.00022);
-    return poros.add(fino).add(ancho).add(mx_noise_float(vec3(q.x.mul(1500), q.y.mul(190), q.z.mul(190))).mul(zonas.x).mul(0.00016));
+    return poros.add(fino).mul(viva).add(ancho.mul(silicona.mul(0.6).oneMinus())).add(mx_noise_float(vec3(q.x.mul(1500), q.y.mul(190), q.z.mul(190))).mul(zonas.x).mul(0.00016));
   }, 0.0003);
   // La luz se difunde bajo la piel: el rojo llega más lejos y tiñe el borde de la sombra
   const nl = dot(normalView, haciaSol.transformDirection(THREE.TSL.cameraViewMatrix));
   const difusa = (ancho: number) => max(nl.add(ancho).div((1 + ancho) * (1 + ancho)), 0).sub(max(nl, 0)).max(0);
-  m.emissiveNode = c.mul(vec3(difusa(0.45), difusa(0.18), difusa(0.1))).mul(0.85).mul(cielo).mul(zonas.w.oneMinus());
+  m.emissiveNode = c.mul(vec3(difusa(0.45), difusa(0.18), difusa(0.1))).mul(silicona.mul(-0.6).add(0.85)).mul(cielo).mul(zonas.w.oneMinus());
   return m;
 }
 
@@ -209,6 +213,28 @@ function crearOjo({ radio, centro, mira }: Figura['ojos'][number], haciaSol: THR
   return { malla, base: new THREE.Quaternion().setFromUnitVectors(v(0, 0, 1), mira) };
 }
 
+export const FIGURAS = [{ id: 'mujer', nombre: 'Mujer' }, { id: 'androide', nombre: 'Androide' }] as const;
+export type IdFigura = (typeof FIGURAS)[number]['id'];
+const CLAVE = 'dune3.figura';
+
+/** La de la dirección, o la que se eligió la última vez. */
+export function elegirFigura(pedida: string | null): IdFigura {
+  let guardada: string | null = null;
+  try { guardada = localStorage.getItem(CLAVE); } catch { /* sin almacenamiento */ }
+  return FIGURAS.find((f) => f.id === (pedida ?? guardada))?.id ?? 'mujer';
+}
+
+export function recordarFigura(id: IdFigura) {
+  try { localStorage.setItem(CLAVE, id); } catch { /* sin almacenamiento no se recuerda */ }
+}
+
+/** Los triángulos que no tocan ninguno de los vértices `tapados`. */
+function sinTapados(g: THREE.BufferGeometry, tapados: Int32Array) {
+  const fuera = new Uint8Array(g.attributes.position.count), idx = g.index!.array;
+  for (const i of tapados) fuera[i] = 1;
+  return Uint32Array.from(idx).filter((_, i) => { const t = i - (i % 3); return !(fuera[idx[t]] || fuera[idx[t + 1]] || fuera[idx[t + 2]]); });
+}
+
 /** La mujer con el corpiño, sin la falda ni las telas, que se simulan aparte. */
 export async function crearMujer(pelo = 1) {
   const figura = await cargarFigura(pelo);
@@ -216,7 +242,8 @@ export async function crearMujer(pelo = 1) {
   const g = new THREE.Group();
   g.name = 'mujer';
   const pose = new Pose(figura.esqueleto);
-  const piel = new THREE.Mesh(figura.piel, materialPiel(haciaSol, pose));
+  const silicona = uniform(0);
+  const piel = new THREE.Mesh(figura.piel, materialPiel(haciaSol, pose, silicona));
   const vestido = new THREE.Mesh(figura.vestido, materialCorpino(haciaSol, pose));
   const melena = new THREE.Mesh(figura.pelo, materialPelo(haciaSol, pose, melenaQuieta(pose)));
   const vello = new THREE.Mesh(figura.vello, materialVello(pose));
@@ -229,6 +256,9 @@ export async function crearMujer(pelo = 1) {
   ojos.matrixAutoUpdate = false;
   ojos.add(...globos.map((o) => o.malla));
   g.add(piel, vestido, melena, vello, ojos);
+  let androide: Awaited<ReturnType<typeof crearAndroide>> | null = null, cual: IdFigura = 'mujer';
+  const pielEntera = figura.piel.index!;
+  let pielAndroide = pielEntera;
   const mirar = new THREE.Quaternion(), angulos = new THREE.Euler(0, 0, 0, 'YXZ');
   return {
     grupo: g, haciaSol: haciaSol.value, pose, mallas: [figura.piel, figura.vestido], guias: figura.guias,
@@ -237,8 +267,28 @@ export async function crearMujer(pelo = 1) {
       melena.material.dispose();
       melena.material = materialPelo(haciaSol, pose, hebra);
     },
+    get figura() { return cual; },
+    /** Cambia entre la mujer y el androide. Las piezas del androide se cargan la primera vez que se pide. */
+    async ponerFigura(id: IdFigura) {
+      const anterior = cual;
+      cual = id;
+      if (id === 'androide' && !androide) {
+        const nuevo = await crearAndroide(pose).catch((e: unknown) => { cual = anterior; throw e; });
+        if (!androide) {
+          pielAndroide = new THREE.BufferAttribute(sinTapados(figura.piel, nuevo.tapada), 1);
+          g.add((androide = nuevo).grupo);
+        }
+        androide.actualizar();
+      }
+      const maquina = cual === 'androide';
+      silicona.value = maquina ? 1 : 0;
+      figura.piel.setIndex(maquina ? pielAndroide : pielEntera);
+      melena.visible = vello.visible = ojos.visible = !maquina;
+      if (androide) androide.grupo.visible = maquina;
+    },
     actualizar(dt = 0) {
       pose.actualizar(dt);
+      androide?.actualizar();
       ojos.matrix.copy(pose.desdeAlzada[pose.hueso('head')]);
       ojos.matrixWorldNeedsUpdate = true;
       const { mirada } = pose.vida;

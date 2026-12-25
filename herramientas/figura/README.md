@@ -21,5 +21,18 @@ El pelo va peinado hacia atrás y cae en bloque (`coleta`, en `armar.py`, da su 
 La simulación de `src/tela/melena.ts` solo mueve las guías, y muy poco; cada hebra viaja con la suya y conserva su sitio en el mechón.
 Los movimientos involuntarios (respirar, balancearse, parpadear, mirar) no están en estos archivos: se calculan en `src/escena/vida.ts`.
 
+## El androide
+
+`androide.py` lee lo que dejan `exportar.py` y `armar.py` y escribe `androide.bin.gz`, que va a `src/escena/androide.bin`:
+
+```sh
+python3 androide.py
+cp androide.bin.gz ../../src/escena/androide.bin
+```
+
+La coraza es la propia cabeza de la figura sin orejas, con los ojos cerrados y alisada. Las juntas y el borde se dibujan de perfil, en los píxeles
+de la lámina de referencia; `GIRO`, `PIXEL` y `DESDE` ajustan esa lámina al perfil de la cara, y hay que recalcularlos si la cara cambia.
+Las placas del cuello se levantan sobre la piel y se doblan con ella.
+
 Si cambia la pose, hay que pasar los puntos de `puntos.json` a `CUERPO`, en `src/escena/figura.ts`, y revisar `PERFIL` en `src/tela/cuerpo.ts`.
 El recorte del vestido, `abierto`, está repetido en `armar.py` y en `mujer.ts`: los dos deben coincidir.

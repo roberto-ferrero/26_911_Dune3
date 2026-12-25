@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import url from './figura.bin?url';
-import { leerRecurso } from '../recursos';
+import { leerComprimido } from '../recursos';
 import type { Esqueleto } from './pose';
 
 /** Mallas de la mujer, generadas en Blender con herramientas/figura. */
@@ -25,16 +25,9 @@ export const CUERPO = {
   punta: { izq: [0.74, 1.463, 0.139], der: [-0.719, 1.545, 0.094] },
 } as const;
 
-async function descomprimir(): Promise<ArrayBuffer> {
-  const datos = await leerRecurso(url);
-  // Algunos servidores entregan el gzip ya descomprimido
-  if (datos[0] !== 0x1f || datos[1] !== 0x8b) return datos.buffer;
-  return new Response(new Blob([datos]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-}
-
 /** `melena` es la parte del pelo que se dibuja, de 0 a 1. */
 export async function cargarFigura(melena = 1): Promise<Figura> {
-  const b = await descomprimir();
+  const b = await leerComprimido(url);
   const largo = new DataView(b).getUint32(0, true);
   const cab = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, largo))) as {
     lo: number[]; hi: number[]; hebras: number; nudos: number; gestos: number; vello: [number, number]; esqueleto: Esqueleto;

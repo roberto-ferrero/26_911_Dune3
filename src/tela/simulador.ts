@@ -48,6 +48,7 @@ export class SimuladorTela {
   readonly actual;
   readonly info;
 
+  private gasas: { todas: THREE.BufferAttribute; sinVelo: THREE.BufferAttribute };
   private uDensidad = uniform(0.035);
   private uPliegue = uniform(0.1);
   private uPasos = uniform(1);
@@ -71,7 +72,7 @@ export class SimuladorTela {
     const vecinos = new Uint32Array(n * V); // índice de cada vecino, o NADIE
     const largos = new Float32Array(n * V); // distancia a la que descansa
     const uv = new Float32Array(n * 2);
-    const indices = { gasa: [] as number[], raso: [] as number[] };
+    const indices = { gasa: [] as number[], raso: [] as number[] }, sinVelo: number[] = [];
     const banda = new Float32Array(n);
     const sujetas: number[] = [], puntos: THREE.Vector3[] = [];
     let base = 0;
@@ -97,7 +98,9 @@ export class SimuladorTela {
           uv.set([i / (p.nu - 1), j / (p.nv - 1)], k * 2);
           if (i < p.nu - 1 && (p.cerrado || j < p.nv - 1)) {
             const d = j < p.nv - 1 ? 1 : 1 - p.nv;
-            indices[p.tejido].push(k, k + d, k + p.nv, k + d, k + p.nv + d, k + p.nv);
+            const caras = [k, k + d, k + p.nv, k + d, k + p.nv + d, k + p.nv];
+            indices[p.tejido].push(...caras);
+            if (p.tejido === 'gasa' && !p.nombre.startsWith('velo')) sinVelo.push(...caras);
           }
         }
       }
@@ -234,7 +237,11 @@ export class SimuladorTela {
       return g;
     };
     this.geometrias = { gasa: geometria(indices.gasa), raso: geometria(indices.raso) };
+    this.gasas = { todas: this.geometrias.gasa.index!, sinVelo: new THREE.BufferAttribute(new Uint32Array(sinVelo), 1) };
   }
+
+  /** Enseña o esconde el velo de la cabeza, que se sigue simulando. */
+  ponerVelo(si: boolean) { this.geometrias.gasa.setIndex(si ? this.gasas.todas : this.gasas.sinVelo); }
 
   reiniciar() { this.reiniciarAntes = true; }
 

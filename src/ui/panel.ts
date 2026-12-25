@@ -5,6 +5,8 @@ import { SOL_INICIAL, type Sol } from '../escena/luz';
 import type { TelaViva } from '../tela/telaViva';
 import { descargar, descargarJson, pedirArchivo } from './archivos';
 import type { Flechas } from './flechas';
+import { FIGURAS, recordarFigura, type IdFigura } from '../escena/mujer';
+import type { Contador } from './contador';
 import { CALIDADES, recordarCalidad, type Calidad } from '../calidad';
 import type { Orbita } from '../camara/orbita';
 import type { Funcion } from '../experiencia/funcion';
@@ -14,6 +16,8 @@ import { PLANTILLA_VIENTO, crearPanelViento } from './panelViento';
 
 interface Opciones {
   control: ControlCamara;
+  figura: { leer(): IdFigura; poner(id: IdFigura): Promise<void> };
+  contador: Contador;
   luz: { fijar(s: Sol): void };
   capas: { multitud: THREE.Object3D };
   tela: { viva: TelaViva; flechas: Flechas } | null;
@@ -38,6 +42,11 @@ const PLANTILLA = `
 <div class="marco" aria-hidden="true"><img alt="" hidden><i class="tercios"></i></div>
 <aside class="panel">
   <h1>El balcón</h1>
+  <details open>
+    <summary>Figura</summary>
+    <div class="formatos figuras" role="group" aria-label="Figura"></div>
+    <p class="estado estado-figura" role="status"></p>
+  </details>
   ${PLANTILLA_FUNCION}
   <details>
     <summary>Encuadres</summary>
@@ -59,7 +68,7 @@ const PLANTILLA = `
     <summary>Cámara</summary>
     <label>Focal <output data-o="focal"></output><input type="range" data-r="focal" min="2.64" max="5.7" step="0.005"></label>
     <label>Giro <output data-o="giro"></output><input type="range" data-r="giro" min="-15" max="15" step="0.25"></label>
-    <div class="formatos" role="group" aria-label="Formato"></div>
+    <div class="formatos encuadrar" role="group" aria-label="Formato"></div>
     <label class="si"><input type="checkbox" data-c="tercios"> Guía de tercios</label>
   </details>
   <details>
@@ -72,11 +81,12 @@ const PLANTILLA = `
     <label>Dirección del sol <output data-o="azimut"></output><input type="range" data-r="azimut" min="-180" max="180" step="1"></label>
     <label>Altura del sol <output data-o="elevacion"></output><input type="range" data-r="elevacion" min="5" max="88" step="1"></label>
     <label class="si"><input type="checkbox" data-c="multitud" checked> Multitud</label>
+    <label class="si"><input type="checkbox" data-c="contador"> Contador de fps (tecla F)</label>
     <p class="nota calidad-nota">Calidad. Al cambiarla, la página se recarga.</p>
     <div class="formatos calidades" role="group" aria-label="Calidad"></div>
   </details>
   <footer>
-    <p>Arrastrar: orbitar. Botón derecho: desplazar. Rueda: acercar. W A S D, Q E: volar. 1 a 9: encuadres. Espacio: pausar la tela. O: cámara en órbita. H: ocultar panel.</p>
+    <p>Arrastrar: orbitar. Botón derecho: desplazar. Rueda: acercar. W A S D, Q E: volar. 1 a 9: encuadres. Espacio: pausar la tela. O: cámara en órbita. F: contador de fps. H: ocultar panel.</p>
     <p class="datos"></p>
   </footer>
 </aside>`;
@@ -92,7 +102,7 @@ export function crearPanel(o: Opciones) {
 
   const marco = $('.marco');
   const img = $<HTMLImageElement>('.marco img');
-  const estado = $('.estado');
+  const estado = $('.estado:not(.estado-figura)');
   const rango = (n: string) => $<HTMLInputElement>(`[data-r="${n}"]`);
   const salida = (n: string, t: string) => { $(`[data-o="${n}"]`).textContent = t; };
 
@@ -213,7 +223,7 @@ export function crearPanel(o: Opciones) {
 
   // --- Cámara ---
   function pintarFormatos() {
-    $('.formatos:not(.calidades)').replaceChildren(...Object.keys(FORMATOS).map((f) => {
+    $('.encuadrar').replaceChildren(...Object.keys(FORMATOS).map((f) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = f;
@@ -269,8 +279,11 @@ export function crearPanel(o: Opciones) {
     const c = ev.target as HTMLInputElement;
     if (c.dataset.c === 'tercios') marco.classList.toggle('con-tercios', c.checked);
     if (c.dataset.c === 'multitud') o.capas.multitud.visible = c.checked;
+    if (c.dataset.c === 'contador') o.contador.visible = c.checked;
     o.pedir();
   });
+  o.contador.alCambiar = () => { $<HTMLInputElement>('[data-c="contador"]').checked = o.contador.visible; };
+  o.contador.alCambiar();
 
   addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLInputElement && e.target.type === 'text') return;
@@ -302,8 +315,27 @@ export function crearPanel(o: Opciones) {
     return b;
   }));
 
+  function pintarFiguras() {
+    $('.figuras').replaceChildren(...FIGURAS.map(({ id, nombre }) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = nombre;
+      b.setAttribute('aria-pressed', String(id === o.figura.leer()));
+      b.addEventListener('click', () => {
+        const aviso = $('.estado-figura');
+        aviso.textContent = '';
+        recordarFigura(id);
+        o.figura.poner(id).then(o.pedir, (e: unknown) => { console.error(e); aviso.textContent = 'No se ha podido cargar esa figura.'; pintarFiguras(); });
+        pintarFiguras();
+        $<HTMLButtonElement>(`.figuras [aria-pressed="true"]`).focus();
+      });
+      return b;
+    }));
+  }
+
   pintarListas();
   pintarFormatos();
+  pintarFiguras();
   pintarSol();
   opacidad();
 

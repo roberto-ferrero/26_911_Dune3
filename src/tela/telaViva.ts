@@ -20,6 +20,7 @@ export class TelaViva {
   pausada = false;
   sim!: SimuladorTela;
   private melena?: Melena;
+  private descubierta = false;
 
   private mallas: THREE.Mesh[] = [];
   private haciaSol = new THREE.Vector3(0, 1, 0);
@@ -46,6 +47,7 @@ export class TelaViva {
     if (this.mallas.length) this.sim.liberar();
     this.melena?.liberar();
     this.sim = new SimuladorTela(completo ? vestuario(this.hilos) : unaTira(), this.viento, this.ajustesTela, this.mujer);
+    this.sim.ponerVelo(!this.descubierta);
     this.melena = new Melena(this.mujer.guias, this.mujer.pose, this.viento);
     this.mujer.soltarMelena(this.melena.nodos());
     const luz = { haciaSol: this.haciaSol };
@@ -62,11 +64,17 @@ export class TelaViva {
     this.medidas.particulas = this.sim.total;
   }
 
+  /** Con la cabeza descubierta, la del androide, no hay pelo que mover ni velo que tape la coraza. */
+  descubrir(si: boolean) {
+    this.descubierta = si;
+    this.sim.ponerVelo(!si);
+  }
+
   ponerSol(leer: (v: THREE.Vector3) => void) { leer(this.haciaSol); }
 
   /** Un fotograma de tela y de pelo. */
   calcular(dt: number) {
-    if (this.sim.avanzar(this.renderer, this.viento, dt)) this.melena!.avanzar(this.renderer, dt * this.ajustesTela.velocidad);
+    if (this.sim.avanzar(this.renderer, this.viento, dt) && !this.descubierta) this.melena!.avanzar(this.renderer, dt * this.ajustesTela.velocidad);
   }
 
   /** `real` es el tiempo sin recortar desde el fotograma anterior, para contar fps. */

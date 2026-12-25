@@ -17,8 +17,8 @@ npm run build:archivo  # un único HTML en dist/archivo, se abre con doble clic
 ```
 
 La simulación necesita WebGPU. Sin él, la maqueta se dibuja con WebGL 2 y las telas quietas. `?webgl` fuerza ese modo,
-`?editor` abre el editor, `?encuadre=trasera` lo abre en un encuadre concreto, `?calidad=alta|media|baja` elige el nivel
-y `?densidad=0.3` aligera la multitud.
+`?editor` abre el editor, `?encuadre=trasera` lo abre en un encuadre concreto, `?calidad=alta|media|baja` elige el nivel,
+`?figura=mujer|androide` elige la figura y `?densidad=0.3` aligera la multitud.
 
 ## La función
 
@@ -28,6 +28,11 @@ También vale dejarlo en `musica-local/`, que está fuera de git.
 
 La apertura de los brazos arranca con el primer sonido del archivo, no con su principio, y dura 14 s. La órbita da una vuelta cada 150 s.
 Al acabar la pieza, la mujer baja los brazos. Todo se cambia en la sección Función del editor.
+
+## La figura
+
+La sección Figura del panel cambia entre la mujer y un androide: coraza blanca sin pelo, cuello de silicona, placas en la nuca y clavículas de metal.
+Las dos comparten cuerpo, gesto y movimientos. El androide va sin velo, para que se vea la cabeza, y no simula el pelo. La elección se recuerda.
 
 ## Controles
 
@@ -39,6 +44,7 @@ Al acabar la pieza, la mujer baja los brazos. Todo se cambia en la sección Func
 | Pausar | Espacio |
 | Cambiar entre la función y el editor | H |
 | Cámara en órbita, en el editor | O |
+| Mostrar u ocultar el contador de fps | F |
 | Volver a la portada | Esc |
 
 Arrastrar durante la función suelta la órbita, que se retoma sola.
@@ -68,6 +74,7 @@ normalizada con su propio máximo. Cada paño escucha una banda, y la señal rec
 - `src/escena/sombraLejana.ts`: sombra de las gradas, calculada una vez por posición del sol
 - `src/tela/`: simulador, viento, patrones de tela y material de gasa
 - `src/escena/figura.bin`: mallas de la mujer, generadas con `herramientas/figura`
+- `src/escena/androide.ts`: cabeza y cuello del androide; las piezas, en `androide.bin`, se cargan al elegirlo
 - `src/escena/vida.ts`: respiración, balanceo, mirada, parpadeo y dedos
 - `src/tela/melena.ts`: simulación del pelo
 - `src/escena/imagen.ts`: desenfoque del fondo, halo, color y grano
@@ -76,7 +83,7 @@ normalizada con su propio máximo. Cada paño escucha una banda, y la señal rec
 - `src/experiencia/`: orden de la función y sus opciones
 - `src/calidad.ts`: niveles de calidad y resolución adaptable
 - `src/camara/`: cámara libre, órbita y encuadres
-- `src/ui/`: portada, panel y tipografía
+- `src/ui/`: portada, panel, contador de fps y tipografía
 - `musica-local/`: tu grabación, fuera de git
 - `referencias-local/`: imágenes para superponer, fuera de git
 
